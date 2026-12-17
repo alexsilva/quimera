@@ -1,5 +1,6 @@
 """Componentes de `quimera.profiles.opencode`."""
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -141,7 +142,31 @@ class OpenCodeProfile(ExecutionProfile):
     def env_for_cli(self) -> dict:
         """Injeta permissões de runtime e, quando disponível, o MCP socket."""
         socket_path = (self._mcp_socket_path or "").strip()
-        return {"OPENCODE_CONFIG_CONTENT": self._config_content(socket_path)}
+        env = {"OPENCODE_CONFIG_CONTENT": self._config_content(socket_path)}
+        if socket_path and not (os.environ.get("QUIMERA_MCP_TOOL_DEFERRAL") or "").strip():
+            # O catálogo completo (67 tools, ~19k tokens) estoura o limite dos
+            # modelos free do OpenCode ("Free usage limit reached"), que recusa
+            # a requisição. O deferral expõe só o conjunto essencial mais
+            # tool_search, mantendo o MCP utilizável. Um override explícito do
+            # usuário (off) continua prevalecendo.
+            env["QUIMERA_MCP_TOOL_DEFERRAL"] = "on"
+        return env
+
+    def effective_cmd(self) -> list[str]:
+        """Comando efetivo com logs de erro do OpenCode no stderr.
+
+        Sem ``--print-logs`` o OpenCode registra falhas fatais (ex.: cota free
+        esgotada) apenas no próprio log e fica sem emitir stdout; o Quimera
+        então espera até o timeout e reporta só "tempo limite esgotado".
+        ``--log-level ERROR`` limita o stderr a erros, para o watchdog
+        reconhecer a recusa do provedor e encerrar cedo com o motivo real.
+        """
+        cmd = list(super().effective_cmd())
+        if "--print-logs" not in cmd:
+            cmd.append("--print-logs")
+        if not any(arg == "--log-level" or arg.startswith("--log-level=") for arg in cmd):
+            cmd.extend(["--log-level", "ERROR"])
+        return cmd
 
 
 register(OpenCodeProfile(

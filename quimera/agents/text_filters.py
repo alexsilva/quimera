@@ -10,12 +10,14 @@ _CONTROL_CHARS = re.compile(r'[\x00-\x02\x04-\x1F\x7F]')
 _RATE_LIMIT_RE = re.compile(
     r"""
     \brate[\s-]?limit(?:ed|ing)?\b
-    | \btoo\ many\ requests\b
+    | \btoo\s+many\s+requests\b
     | \bthrottl(?:e|ed|ing)?\b
-    | \bexhausted\ your\ capacity\b
-    | \bquota\ will\ reset\b
+    | \bexhausted\s+your\s+capacity\b
+    | \bquota\s+will\s+reset\b
+    | \busage\s+limit\s+reached\b
+    | \bout\s+of\s+usage\s+credits\b
     | \b(?:http|status|status code|code)\b[^\n]{0,20}\b429\b
-    | \b429\b[^\n]{0,20}\btoo\ many\ requests\b
+    | \b429\b[^\n]{0,20}\btoo\s+many\s+requests\b
     """,
     re.IGNORECASE | re.VERBOSE,
 )

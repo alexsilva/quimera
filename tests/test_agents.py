@@ -125,6 +125,8 @@ def test_filter_stderr_lines_removes_codex_stdin_noise():
         ("HTTP 429 Too Many Requests", True),
         ("rate limit exceeded", True),
         ("request was throttled by upstream", True),
+        ("AI_APICallError: Free usage limit reached.", True),
+        ("You're out of usage credits.", True),
         ("tool finished 429 items successfully", False),
         ("progress: 429/1000 tokens", False),
         ("error id=429", False),
@@ -2831,6 +2833,49 @@ def test_opencode_profile_injects_mcp_via_env_var():
         }
     finally:
         profile.set_mcp_socket_path(original_mcp_socket)
+
+
+def test_opencode_profile_enables_mcp_tool_deferral_by_default(monkeypatch):
+    """O catálogo MCP completo estoura o limite dos modelos free do OpenCode."""
+    monkeypatch.delenv("QUIMERA_MCP_TOOL_DEFERRAL", raising=False)
+    profile = get_profile("opencode")
+    original_mcp_socket = profile._mcp_socket_path
+    try:
+        profile.set_mcp_socket_path("/tmp/quimera.sock")
+        assert profile.env_for_cli()["QUIMERA_MCP_TOOL_DEFERRAL"] == "on"
+    finally:
+        profile.set_mcp_socket_path(original_mcp_socket)
+
+
+def test_opencode_profile_respects_explicit_tool_deferral_override(monkeypatch):
+    """Um override explícito do usuário continua prevalecendo sobre o default."""
+    monkeypatch.setenv("QUIMERA_MCP_TOOL_DEFERRAL", "off")
+    profile = get_profile("opencode")
+    original_mcp_socket = profile._mcp_socket_path
+    try:
+        profile.set_mcp_socket_path("/tmp/quimera.sock")
+        assert "QUIMERA_MCP_TOOL_DEFERRAL" not in profile.env_for_cli()
+    finally:
+        profile.set_mcp_socket_path(original_mcp_socket)
+
+
+def test_opencode_profile_effective_cmd_prints_only_error_logs():
+    """Falhas fatais do OpenCode precisam chegar ao stderr, não só ao log interno."""
+    profile = get_profile("opencode")
+    cmd = profile.effective_cmd()
+    assert "--print-logs" in cmd
+    log_level_index = cmd.index("--log-level")
+    assert cmd[log_level_index + 1] == "ERROR"
+
+
+def test_dynamic_opencode_profile_inherits_error_logging_flags():
+    """Perfis dinâmicos herdam o effective_cmd do OpenCode base."""
+    profile = register_connection_profile(
+        "opencode-dyn-log-test", metadata={"profile": "opencode"}
+    )
+    cmd = profile.effective_cmd()
+    assert "--print-logs" in cmd
+    assert "--log-level" in cmd
 
 
 def test_opencode_profile_mcp_timeout_outlives_server_delegate_timeout():
