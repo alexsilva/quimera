@@ -81,7 +81,7 @@ def _is_rate_limit_signal(text: str | None) -> bool:
 
 # Formatos em que o CLI relata a recusa do provedor no stream de eventos
 # (``parsers.stream_rate_limit``) e refaz sozinho os 429 transitórios.
-_STREAM_RATE_LIMIT_FORMATS = frozenset({"stream-json", "codex-json"})
+_STREAM_RATE_LIMIT_FORMATS = frozenset({"stream-json", "codex-json", "opencode-json"})
 
 
 def _reports_rate_limit_in_stream(agent: str | None) -> bool:

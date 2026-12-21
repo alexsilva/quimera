@@ -26,6 +26,22 @@ class ProviderRateLimit:
     retry_after: float | None = None
 
 
+def _event_error_message(event: dict) -> str:
+    """Extrai a mensagem do erro de eventos ``error`` (Codex/OpenCode v1/v2)."""
+    raw_error = event.get("error")
+    if isinstance(raw_error, str):
+        return raw_error
+    if isinstance(raw_error, dict):
+        for key in ("message", "data"):
+            value = raw_error.get(key)
+            if isinstance(value, str) and value.strip():
+                return value
+            if isinstance(value, dict) and isinstance(value.get("message"), str):
+                return value["message"]
+    message = event.get("message")
+    return message if isinstance(message, str) else ""
+
+
 def stream_rate_limit(raw: str | None, *, now: float | None = None) -> ProviderRateLimit | None:
     """Detecta no stdout do CLI a recusa do provedor por rate limit ou cota.
 
@@ -33,6 +49,7 @@ def stream_rate_limit(raw: str | None, *, now: float | None = None) -> ProviderR
     ``api_error_status`` 429; o prazo vem do ``rate_limit_event`` rejeitado
     (``resetsAt``, epoch em segundos). Codex CLI (``exec --json``):
     ``turn.failed`` com mensagem de limite de uso, crédito ou rate limit.
+    OpenCode (``run --format=json``): evento ``error`` com a recusa do provedor.
     """
     resets_at: float | None = None
     for event in _json_events(raw or ""):
@@ -49,6 +66,10 @@ def stream_rate_limit(raw: str | None, *, now: float | None = None) -> ProviderR
         elif etype == "turn.failed":
             message = str((event.get("error") or {}).get("message") or "")
             if _QUOTA_MESSAGE_RE.search(message) or _is_rate_limit_signal(message):
+                return ProviderRateLimit(message)
+        elif etype == "error":
+            message = _event_error_message(event)
+            if message and (_QUOTA_MESSAGE_RE.search(message) or _is_rate_limit_signal(message)):
                 return ProviderRateLimit(message)
     return None
 

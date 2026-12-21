@@ -1530,7 +1530,7 @@ class TestProfileTokenIntegration:
 
         env = profile.env_for_cli()
         config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
-        cmd = config["mcp"]["quimera"]["command"]
+        cmd = config["mcp"]["servers"]["quimera"]["command"]
         assert "--token=opencodetoken" in cmd
         assert cmd[cmd.index("--agent-name") + 1] == "opencode"
 
@@ -1544,7 +1544,7 @@ class TestProfileTokenIntegration:
 
         env = profile.env_for_cli()
         config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
-        cmd = config["mcp"]["quimera"]["command"]
+        cmd = config["mcp"]["servers"]["quimera"]["command"]
         assert not any(str(part).startswith("--token") for part in cmd)
 
     def test_set_mcp_socket_config_configura_path_e_token(self):
@@ -1720,6 +1720,10 @@ class TestProfileHTTPIntegration:
         opencode.set_mcp_http_config("http://127.0.0.1:9090/mcp", "tok")
         config = json.loads(opencode.env_for_cli()["OPENCODE_CONFIG_CONTENT"])
         assert "mcp" not in config
-        assert config["permission"]["external_directory"] == {
-            str(TMP_BASE_DIR / "**"): "allow",
-        }
+        assert config["permissions"] == [
+            {
+                "action": "external_directory",
+                "resource": str(TMP_BASE_DIR / "*"),
+                "effect": "allow",
+            }
+        ]

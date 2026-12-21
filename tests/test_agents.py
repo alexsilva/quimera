@@ -486,7 +486,7 @@ def test_opencode_profile_prefers_local_socket_env_when_socket_and_http_are_set(
         env = profile.env_for_cli()
         config_raw = env["OPENCODE_CONFIG_CONTENT"]
         config = json.loads(config_raw)
-        server = config["mcp"]["quimera"]
+        server = config["mcp"]["servers"]["quimera"]
         assert server["type"] == "local"
         assert server["command"][0] == sys.executable
         assert "--connect-socket" in server["command"]
@@ -1227,6 +1227,35 @@ def test_agent_client_run_reports_cli_quota_from_the_stream_as_rate_limit(
     failure = client.last_run_failure
     assert failure["error_kind"] == "rate_limited"
     assert failure["message"] == message
+
+
+def test_agent_client_run_reports_opencode_v2_error_from_stream_as_rate_limit(renderer):
+    """OpenCode v2 relata recusa do provedor como evento error JSON no stdout."""
+    client = AgentClient(renderer)
+    stdout = [
+        '{"type":"error","sessionID":"ses_1","error":'
+        '{"type":"provider.rate_limit","message":"Free usage limit reached."}}\n',
+    ]
+    with patch("subprocess.Popen") as mock_popen:
+        mock_proc = MagicMock()
+        mock_proc.stdout = list(stdout)
+        mock_proc.stderr = []
+        mock_proc.returncode = 1
+        mock_popen.return_value = mock_proc
+
+        assert client.run(["opencode", "run"], silent=True, agent="opencode") is None
+
+    assert client.rate_limit_detected is True
+    failure = client.last_run_failure
+    assert failure["error_kind"] == "rate_limited"
+    assert failure["message"] == "Free usage limit reached."
+
+
+def test_filter_stderr_lines_discards_opencode_v2_info_logs():
+    """Logs INFO do servidor v2 não devem mascarar o erro real no stderr."""
+    info = 'timestamp=2026-12-18T05:12:54.022Z level=INFO run=abc message="watcher started"\n'
+    error = 'timestamp=2026-12-18T05:12:57.160Z level=ERROR run=abc message="Failed"\n'
+    assert _filter_stderr_lines("opencode", [info, error]) == [error]
 
 
 def test_agent_client_run_keeps_plain_text_answer_that_quotes_a_quota_event(renderer):
@@ -2821,16 +2850,23 @@ def test_opencode_profile_injects_mcp_via_env_var():
         config_raw = env.get("OPENCODE_CONFIG_CONTENT")
         assert config_raw is not None
         config = json.loads(config_raw)
-        assert config["mcp"]["quimera"]["type"] == "local"
-        assert config["mcp"]["quimera"]["command"] == [
+        server = config["mcp"]["servers"]["quimera"]
+        assert server["type"] == "local"
+        assert server["command"] == [
             sys.executable, "-m", "quimera.runtime.mcp",
             "--connect-socket", "/tmp/quimera.sock",
             "--agent-name", "opencode",
         ]
-        assert config["mcp"]["quimera"]["enabled"] is True
-        assert config["permission"]["external_directory"] == {
-            str(TMP_BASE_DIR / "**"): "allow",
-        }
+        assert server["disabled"] is False
+        assert server["codemode"] is False
+        assert server["protocol"] == "legacy"
+        assert config["permissions"] == [
+            {
+                "action": "external_directory",
+                "resource": str(TMP_BASE_DIR / "*"),
+                "effect": "allow",
+            }
+        ]
     finally:
         profile.set_mcp_socket_path(original_mcp_socket)
 
@@ -2859,23 +2895,66 @@ def test_opencode_profile_respects_explicit_tool_deferral_override(monkeypatch):
         profile.set_mcp_socket_path(original_mcp_socket)
 
 
-def test_opencode_profile_effective_cmd_prints_only_error_logs():
-    """Falhas fatais do OpenCode precisam chegar ao stderr, não só ao log interno."""
+def test_opencode_profile_effective_cmd_uses_v2_flags_and_lowercase_log_level():
+    """v2 exige --standalone e rejeita --log-level maiúsculo; run vem antes do modelo."""
     profile = get_profile("opencode")
     cmd = profile.effective_cmd()
+    assert cmd[:2] == ["opencode", "run"]
+    assert "--standalone" in cmd
     assert "--print-logs" in cmd
     log_level_index = cmd.index("--log-level")
-    assert cmd[log_level_index + 1] == "ERROR"
+    assert cmd[log_level_index + 1] == "error"
 
 
-def test_dynamic_opencode_profile_inherits_error_logging_flags():
+def test_opencode_profile_configure_with_model_places_model_after_run():
+    """No OpenCode v2 --model pertence ao subcomando run (não ao comando raiz)."""
+    profile = get_profile("opencode")
+    conn = profile.configure_with_model("qwen/qwen3-coder")
+    assert isinstance(conn, CliConnection)
+    assert conn.cmd[:4] == ["opencode", "run", "--model", "qwen/qwen3-coder"]
+    assert "--format=json" in conn.cmd
+    assert "--thinking" in conn.cmd
+    assert not any(arg == "--model=" or arg.startswith("--model=") for arg in conn.cmd)
+    assert conn.output_format == "opencode-json"
+
+
+def test_opencode_profile_effective_cmd_migrates_legacy_model_before_run():
+    """Conexões persistidas da v1 (--model antes de run) são normalizadas para v2."""
+    profile = OpenCodeProfile(
+        name="opencode-legacy",
+        prefix="/opencode-legacy",
+        style=("blue", "OpenCode"),
+        cmd=["opencode", "--model=qwen/qwen3-coder", "run", "--format=json"],
+        output_format="opencode-json",
+    )
+    cmd = profile.effective_cmd()
+    assert cmd[:4] == ["opencode", "run", "--model", "qwen/qwen3-coder"]
+    assert cmd.count("--model") == 1
+    assert "--standalone" in cmd
+
+
+def test_opencode_profile_effective_cmd_drops_empty_model_placeholder():
+    """O placeholder --model= vazio da v1 não pode chegar ao v2."""
+    profile = OpenCodeProfile(
+        name="opencode-legacy-empty",
+        prefix="/opencode-legacy-empty",
+        style=("blue", "OpenCode"),
+        cmd=["opencode", "--model=", "run", "--format=json"],
+        output_format="opencode-json",
+    )
+    cmd = profile.effective_cmd()
+    assert not any(arg == "--model" or arg.startswith("--model=") for arg in cmd)
+
+
+def test_dynamic_opencode_profile_inherits_v2_flags():
     """Perfis dinâmicos herdam o effective_cmd do OpenCode base."""
     profile = register_connection_profile(
         "opencode-dyn-log-test", metadata={"profile": "opencode"}
     )
     cmd = profile.effective_cmd()
+    assert "--standalone" in cmd
     assert "--print-logs" in cmd
-    assert "--log-level" in cmd
+    assert cmd[cmd.index("--log-level") + 1] == "error"
 
 
 def test_opencode_profile_mcp_timeout_outlives_server_delegate_timeout():
@@ -2896,10 +2975,12 @@ def test_opencode_profile_mcp_timeout_outlives_server_delegate_timeout():
     try:
         profile.set_mcp_socket_path("/tmp/quimera.sock")
         config = json.loads(profile.env_for_cli()["OPENCODE_CONFIG_CONTENT"])
-        timeout_ms = config["mcp"]["quimera"]["timeout"]
-        assert isinstance(timeout_ms, int)
-        assert timeout_ms == DEFAULT_MCP_CLIENT_TOOL_TIMEOUT_SECONDS * 1000
-        assert timeout_ms > DEFAULT_DELEGATE_TIMEOUT_SECONDS * 1000
+        timeout = config["mcp"]["servers"]["quimera"]["timeout"]
+        assert set(timeout) == {"catalog", "execution"}
+        for timeout_ms in timeout.values():
+            assert isinstance(timeout_ms, int)
+            assert timeout_ms == DEFAULT_MCP_CLIENT_TOOL_TIMEOUT_SECONDS * 1000
+            assert timeout_ms > DEFAULT_DELEGATE_TIMEOUT_SECONDS * 1000
     finally:
         profile.set_mcp_socket_path(original_mcp_socket)
 
@@ -2918,8 +2999,14 @@ def test_opencode_profile_permission_does_not_depend_on_workspace_config(tmp_pat
     monkeypatch.chdir(tmp_path)
     assert not (tmp_path / "opencode.json").exists()
     config = json.loads(profile.env_for_cli()["OPENCODE_CONFIG_CONTENT"])
-    assert config["permission"]["external_directory"][str(TMP_BASE_DIR / "**")] == "allow"
-    assert config["mcp"]["quimera"]["command"][-4:] == [
+    assert config["permissions"] == [
+        {
+            "action": "external_directory",
+            "resource": str(TMP_BASE_DIR / "*"),
+            "effect": "allow",
+        }
+    ]
+    assert config["mcp"]["servers"]["quimera"]["command"][-4:] == [
         "--connect-socket",
         str(socket_path),
         "--agent-name",
@@ -2935,9 +3022,13 @@ def test_opencode_profile_injects_tmp_permission_without_mcp_when_no_socket():
         profile.set_mcp_socket_path(None)
         config = json.loads(profile.env_for_cli()["OPENCODE_CONFIG_CONTENT"])
         assert "mcp" not in config
-        assert config["permission"]["external_directory"] == {
-            str(TMP_BASE_DIR / "**"): "allow",
-        }
+        assert config["permissions"] == [
+            {
+                "action": "external_directory",
+                "resource": str(TMP_BASE_DIR / "*"),
+                "effect": "allow",
+            }
+        ]
     finally:
         profile.set_mcp_socket_path(original_mcp_socket)
 
@@ -3002,7 +3093,7 @@ def test_agent_client_call_dynamic_opencode_base_passes_env_for_cli_to_run(rende
         config_raw = called_kwargs["extra_env"].get("OPENCODE_CONFIG_CONTENT")
         assert config_raw is not None
         config = json.loads(config_raw)
-        assert config["mcp"]["quimera"]["command"] == [
+        assert config["mcp"]["servers"]["quimera"]["command"] == [
             sys.executable, "-m", "quimera.runtime.mcp",
             "--connect-socket", "/tmp/quimera.sock",
             "--agent-name", "opencode-dyn-call-test",
@@ -3073,6 +3164,40 @@ def test_format_opencode_spy_event_reports_tool_calls_as_tool_messages():
     ]
 
 
+def test_format_opencode_spy_event_reads_v2_tool_state():
+    """OpenCode v2 aninha status/input/output de tool em part.state."""
+    event = (
+        '{"type":"tool_use","part":{"partID":"prt_1","type":"tool",'
+        '"id":"call_123","tool":"shell",'
+        '"state":{"status":"completed","input":{"command":"echo hi"},'
+        '"output":"hi\\n"},"time":[1,2]}}'
+    )
+    [tool] = _format_opencode_spy_event(event)
+    assert tool.kind == "tool"
+    assert tool.data["tool"] == "shell"
+    assert tool.data["operation"] == "end"
+    assert tool.data["status"] == "ok"
+    assert tool.data["tool_call_id"] == "call_123"
+    assert tool.data["input"] == {"command": "echo hi"}
+    assert tool.data["line"]["tail"] == "hi"
+    assert tool.text == _tl(
+        "shell", {"command": "echo hi"}, status="ok",
+        tool_call_id="call_123", tail="hi\n",
+    )
+
+
+def test_format_opencode_spy_event_maps_v2_tool_error_state():
+    event = (
+        '{"type":"tool_use","part":{"type":"tool","id":"call_err","tool":"shell",'
+        '"state":{"status":"error","input":{"command":"false"},'
+        '"error":"exit status 1"}}}'
+    )
+    [tool] = _format_opencode_spy_event(event)
+    assert tool.data["operation"] == "end"
+    assert tool.data["status"] == "error"
+    assert "exit status 1" in tool.text
+
+
 def test_claude_and_opencode_tool_events_feed_structured_run_activity(renderer):
     presenter = SpyOutputPresenter(renderer, Visibility.SUMMARY)
     claude = _format_claude_spy_event(
@@ -3109,6 +3234,23 @@ def test_parse_opencode_json_with_text(renderer):
     ])
     result = client._parse_opencode_json(raw, "opencode-gpt")
     assert result == "primeira linha\nsegunda linha"
+
+
+def test_parse_opencode_json_v2_tool_and_text_events(renderer):
+    """Eventos v2 de tool_use/step/text são parseados e disparam callback de tool."""
+    client = AgentClient(renderer)
+    calls = []
+    raw = "\n".join([
+        '{"type":"step_start","part":{"type":"step-start"}}',
+        '{"type":"tool_use","part":{"type":"tool","id":"call_1","tool":"shell",'
+        '"state":{"status":"completed","input":{"command":"echo hi"},"output":"hi\\n"}}}',
+        '{"type":"text","part":{"type":"text","text":"resultado"}}',
+        '{"type":"step_finish","part":{"type":"step-finish","reason":"stop"}}',
+    ])
+    client.tool_event_callback = lambda *args, **kwargs: calls.append((args, kwargs))
+    result = client._parse_opencode_json(raw, "opencode")
+    assert result == "resultado"
+    assert calls
 
 
 def test_agent_client_call_stream_json_format(renderer):
