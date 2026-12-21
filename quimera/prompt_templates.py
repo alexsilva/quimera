@@ -223,10 +223,59 @@ class PromptTemplate:
 
         return template.format_map(_SafeDict(context))
 
+    @staticmethod
+    def _normalize_block_bodies(text: str) -> str:
+        """Remove whitespace interno nas bordas do corpo de blocos top-level."""
+        rendered = str(text or "")
+        parts: list[str] = []
+        cursor = 0
+        while cursor < len(rendered):
+            match = PromptParser.TAG_PATTERN.search(rendered, cursor)
+            if match is None:
+                parts.append(rendered[cursor:])
+                break
+            block_name = match.group("name")
+            opening_end = PromptParser._find_opening_tag_end(rendered, match.start())
+            if opening_end < 0:
+                parts.append(rendered[cursor:])
+                break
+            closing = f"</{block_name}>"
+            closing_start = rendered.find(closing, opening_end)
+            if closing_start < 0:
+                tag_end = rendered.find(">", match.start())
+                if tag_end >= 0:
+                    inline_opening_end = tag_end + 1
+                    inline_closing_start = rendered.find(closing, inline_opening_end)
+                    if inline_closing_start >= 0:
+                        opening_end = inline_opening_end
+                        closing_start = inline_closing_start
+            if closing_start < 0:
+                parts.append(rendered[cursor:opening_end])
+                cursor = opening_end
+                continue
+            body = rendered[opening_end:closing_start]
+            stripped = body.strip("\n\r \t")
+            opening_ends_with_newline = opening_end > cursor and rendered[opening_end - 1] == "\n"
+            if stripped:
+                if opening_ends_with_newline:
+                    # opening_end já inclui o \n da linha da tag; não adicionar outro.
+                    normalized_body = stripped + "\n"
+                else:
+                    # Bloco inline (<tag>...</tag>): não introduzir quebras.
+                    normalized_body = stripped
+            else:
+                normalized_body = ""
+            parts.append(rendered[cursor:opening_end])
+            parts.append(normalized_body)
+            parts.append(closing)
+            cursor = closing_start + len(closing)
+        return "".join(parts)
+
     def render(self, **context) -> str:
         """Renderiza o prompt final a partir do template único."""
         template = PromptParser.resolve_conditionals(self._load(), context)
         rendered = self._safe_format(template, **context)
+        rendered = self._normalize_block_bodies(rendered)
         return re.sub(r"\n{3,}", "\n\n", rendered).strip()
 
     def render_prompt(self, kind: PromptKind | str, **context) -> PromptText:

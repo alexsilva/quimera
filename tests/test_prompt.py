@@ -201,6 +201,7 @@ def test_prompt_omits_render_debug_block_when_inactive():
         "current_job_id": 123,
         "workspace_root": "/tmp/test",
         "current_dir": ".",
+        "os_info": "Linux 5.10",
         "render_debug_active": False,
         "app_log_path": "/tmp/test/data/logs/app-test-session.log",
     }
@@ -216,7 +217,7 @@ def test_prompt_omits_render_debug_block_when_inactive():
     assert '<debug_state title="Debug de render ativo">' not in prompt
     assert "LOG DA APLICAÇÃO:" not in prompt
     assert "/tmp/test/data/logs/app-test-session.log" not in prompt
-    assert "- SISTEMA OPERACIONAL: " in prompt
+    assert "- SISTEMA OPERACIONAL: Linux 5.10" in prompt
     assert "- SISTEMA OPERACIONAL: \n\n</session_state>" not in prompt
 
 
@@ -255,6 +256,80 @@ def test_prompt_template_loads_file_lazily(tmp_path):
 
     assert template.render(agent="CODEX", user_name="ALEX") == "base rules inline|CODEX|ALEX|no-tools"
     assert template.render(agent="CODEX", user_name="ALEX", tools="TOOLS") == "base rules inline|CODEX|ALEX|TOOLS"
+
+
+def test_render_normalizes_block_edge_whitespace_after_conditionals():
+    """Bordas internas dos blocos não devem herdar linhas vazias de condicionais."""
+    history = [{"role": "human", "content": "oi"}]
+    session_state = {"session_id": "s1", "current_job_id": 1, "workspace_root": "/tmp/ws", "current_dir": "."}
+
+    # Revisor: não é o primeiro falante (is_reviewer = not is_first_speaker)
+    # e não é o orquestrador.
+    reviewer_builder = PromptBuilder(
+        context_manager=_make_context_manager(""),
+        session_state=session_state,
+        user_name="ALEX",
+        orchestrator_provider=lambda: "gemini",
+    )
+    prompt_reviewer = reviewer_builder.build(agent="codex", history=history, is_first_speaker=False)
+    rules_reviewer = _extract_block(prompt_reviewer, "rules")
+    assert not rules_reviewer.startswith("\n")
+    assert not rules_reviewer.endswith("\n")
+    assert not rules_reviewer.startswith(" ")
+    assert rules_reviewer.startswith("- Mantenha foco")
+    assert "Valide APENAS se:" in rules_reviewer
+    assert "ORQUESTRADOR desta sessão" not in rules_reviewer
+
+    # Orquestrador: agente == orchestrator_provider e não é delegação.
+    # is_first_speaker=True => não-revisor; o bloco de orquestração é exibido.
+    orch_builder = PromptBuilder(
+        context_manager=_make_context_manager(""),
+        session_state=session_state,
+        user_name="ALEX",
+        orchestrator_provider=lambda: "codex",
+    )
+    prompt_orchestrator = orch_builder.build(agent="codex", history=history, is_first_speaker=True)
+    rules_orch = _extract_block(prompt_orchestrator, "rules")
+    assert not rules_orch.startswith("\n")
+    assert not rules_orch.endswith("\n")
+    assert rules_orch.startswith("- Mantenha foco")
+    assert "Você é o ORQUESTRADOR desta sessão" in rules_orch
+    assert "Valide APENAS se:" not in rules_orch
+
+    assert ">\n\n</rules>" not in prompt_reviewer
+    assert "\n\n</rules>" not in prompt_reviewer
+    assert ">\n\n</rules>" not in prompt_orchestrator
+    assert "\n\n</rules>" not in prompt_orchestrator
+
+    # separação entre blocos top-level preservada
+    assert "</header>\n\n<session_state" in prompt_reviewer
+    assert "</session_state>\n\n<debug_state" not in prompt_reviewer  # debug_state não ativo
+    assert "</session_state>\n\n<rules" in prompt_reviewer
+
+
+def test_render_normalizes_disabled_conditional_at_block_edges():
+    """Condicional desativado no começo/fim do bloco não deixa buraco."""
+    template = PromptTemplate.__new__(PromptTemplate)
+    template._text = (
+        "<box title=\"Box\">\n"
+        "<!-- IF:show -->\n"
+        "conteudo\n"
+        "<!-- ENDIF:show -->\n"
+        "</box>\n\n"
+        "<other title=\"Other\">\n"
+        "ok\n"
+        "</other>"
+    )
+    template._load = lambda: template._text  # type: ignore[method-assign]
+
+    rendered = template.render(show=False)
+    assert _extract_block(rendered, "box") == ""
+    assert rendered.startswith('<box title="Box">\n</box>')
+    assert "</box>\n\n<other" in rendered
+
+    rendered_on = template.render(show=True)
+    assert _extract_block(rendered_on, "box") == "conteudo"
+    assert "<box title=\"Box\">\nconteudo\n</box>" in rendered_on
 
 
 def test_prompt_no_tools():
