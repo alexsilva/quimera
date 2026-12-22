@@ -1,16 +1,16 @@
 """Componentes de `quimera.runtime.tools.tasks`.
 
-Família ``tasks_*`` — verbos sobre o recurso task:
+Tools de task — verbos sobre o recurso task:
 
-- ``tasks_create``: cria uma task pelo mesmo fluxo do comando ``/task`` (o
+- ``create_task``: cria uma task pelo mesmo fluxo do comando ``/task`` (o
   roteador escolhe o executor e outro agente revisa);
-- ``tasks_delegate``: delegação a um alvo explícito, sem fila nem revisão
+- ``delegate_task``: delegação a um alvo explícito, sem fila nem revisão
   (implementada em ``delegate.py``);
-- ``tasks_list``: lista tasks com filtros, paginadas;
-- ``tasks_cancel``: cancela uma delegação em execução.
+- ``list_tasks``: lista tasks com filtros, paginadas;
+- ``cancel_task``: cancela uma delegação em execução.
 
-Jobs são outro substantivo e têm família própria ``jobs_*`` (``jobs_list``,
-``jobs_get``), implementada aqui por ``JobTools``.
+Jobs são outro substantivo e têm tools próprias (``list_jobs``,
+``get_job``), implementada aqui por ``JobTools``.
 
 As duas listagens devolvem do mais recente ao mais antigo e paginam por
 ``limit``/``offset`` (ver ``_paginate``): o ``content`` é um envelope
@@ -40,14 +40,14 @@ from .base import ToolBase, ValidatableTool
 
 LIST_DEFAULT_LIMIT = 20
 TASKS_LIST_FILTER_HINT = (
-    "tasks_list sem filtro lista o job atual, mas nenhum job atual está definido; "
+    "list_tasks sem filtro lista o job atual, mas nenhum job atual está definido; "
     "informe job_id, status, assigned_to ou id"
 )
 
 logger = logging.getLogger(__name__)
 
-_TASK_TOOL_NAMES = ["tasks_create", "tasks_list", "tasks_cancel"]
-_JOB_TOOL_NAMES = ["jobs_list", "jobs_get"]
+_TASK_TOOL_NAMES = ["create_task", "list_tasks", "cancel_task"]
+_JOB_TOOL_NAMES = ["list_jobs", "get_job"]
 _LIVE_THINKING_MAX_CHARS = 400
 
 
@@ -157,9 +157,12 @@ class TaskTools(
         "set_create_task_fn",
         "set_delegation_run_lookup",
         "is_tasks_available",
+        "create_task",
+        "cancel_task",
+        "list_tasks",
     ),
 ):
-    """Ferramentas ``tasks_create``, ``tasks_list`` e ``tasks_cancel``."""
+    """Ferramentas ``create_task``, ``list_tasks`` e ``cancel_task``."""
 
     def __init__(self, config: ToolRuntimeConfig) -> None:
         """Inicializa uma instância de TaskTools."""
@@ -206,25 +209,25 @@ class TaskTools(
             return str(ctx.get("transport", "native_tool_call"))
         return "native_tool_call"
 
-    def tasks_create(self, call: ToolCall) -> ToolResult:
+    def create_task(self, call: ToolCall) -> ToolResult:
         """Cria uma task pelo mesmo fluxo do comando /task.
 
         O roteador escolhe o executor pelo effective_score e outro agente
         revisa o resultado. Retorna o recibo com task_id para acompanhamento
-        via ``tasks_list``.
+        via ``list_tasks``.
         """
         if not callable(self._create_task_fn):
             return ToolResult(
                 ok=False,
                 tool_name=call.name,
-                error="tasks_create is unavailable outside an active Quimera session",
+                error="create_task is unavailable outside an active Quimera session",
             )
         requested_by = self._get_calling_agent(call)
         if not requested_by:
             return ToolResult(
                 ok=False,
                 tool_name=call.name,
-                error="tasks_create requires a trusted agent identity",
+                error="create_task requires a trusted agent identity",
             )
         description = str(call.arguments.get("description") or "").strip()
         try:
@@ -234,7 +237,7 @@ class TaskTools(
             )
             data = receipt.as_dict()
             data["monitor_with"] = {
-                "tool": "tasks_list",
+                "tool": "list_tasks",
                 "arguments": {"id": data["task_id"]},
             }
             return ToolResult(
@@ -253,7 +256,7 @@ class TaskTools(
             return ""
         return str(agent_name).strip().lower().lstrip("/")
 
-    def tasks_cancel(self, call: ToolCall) -> ToolResult:
+    def cancel_task(self, call: ToolCall) -> ToolResult:
         """Cancela uma delegação em execução.
 
         Permitido ao agente que delegou (``source_agent``) ou ao humano. O alvo
@@ -268,7 +271,7 @@ class TaskTools(
             return ToolResult(
                 ok=False,
                 tool_name=call.name,
-                error="tasks_cancel requer 'task_id' inteiro",
+                error="cancel_task requer 'task_id' inteiro",
             )
         requested_by = self._normalize_agent_identity(self._get_calling_agent(call))
         entry = get_active_delegation(task_id)
@@ -279,7 +282,7 @@ class TaskTools(
                 if rows:
                     status_hint = f" (status atual: {rows[0].get('status')})"
             except Exception as exc:  # noqa: BLE001 - hint é best-effort
-                logger.debug("tasks_cancel: consulta do status da task %s falhou: %s", task_id, exc)
+                logger.debug("cancel_task: consulta do status da task %s falhou: %s", task_id, exc)
             return ToolResult(
                 ok=False,
                 tool_name=call.name,
@@ -323,7 +326,7 @@ class TaskTools(
                 tool_name=call.name,
                 error=(
                     f"task {task_id} já foi finalizada; nada a cancelar "
-                    "(consulte tasks_list para o desfecho)"
+                    "(consulte list_tasks para o desfecho)"
                 ),
             )
         payload = {
@@ -332,7 +335,7 @@ class TaskTools(
             "cancelled_by": entry.cancelled_by,
             "targets": list(entry.targets),
             "hint": (
-                f"o cancelamento é assíncrono; acompanhe com tasks_list "
+                f"o cancelamento é assíncrono; acompanhe com list_tasks "
                 f"{{\"id\": {task_id}}} até o status 'cancelled'"
             ),
         }
@@ -379,7 +382,7 @@ class TaskTools(
                 view = self._delegation_run_lookup(delegation_id)
             except Exception:
                 logger.warning(
-                    "tasks_list: delegation run lookup failed for %s", delegation_id, exc_info=True,
+                    "list_tasks: delegation run lookup failed for %s", delegation_id, exc_info=True,
                 )
                 continue
             if not isinstance(view, dict):
@@ -402,7 +405,7 @@ class TaskTools(
         enriched["live"] = live
         return enriched
 
-    def tasks_list(self, call: ToolCall) -> ToolResult:
+    def list_tasks(self, call: ToolCall) -> ToolResult:
         """Lista tasks com filtros (job_id, status, assigned_to, id ou filters), paginadas.
 
         Sem nenhum filtro, lista as tasks do job atual (``QUIMERA_CURRENT_JOB_ID``);
@@ -425,8 +428,12 @@ class TaskTools(
             return ToolResult(ok=False, tool_name=call.name, error=str(exc))
 
 
-class JobTools(ToolBase, tool_prefix="jobs"):
-    """Ferramentas ``jobs_list`` e ``jobs_get``."""
+class JobTools(
+    ToolBase,
+    tool_prefix="jobs",
+    tool_public_methods=("list_jobs", "get_job"),
+):
+    """Ferramentas ``list_jobs`` e ``get_job``."""
 
     def _resolve_job_id(self, raw_job_id, *, allow_recent_fallback: bool = False) -> int | None:
         """Resolve job id."""
@@ -445,7 +452,7 @@ class JobTools(ToolBase, tool_prefix="jobs"):
                 return None
         return job_id
 
-    def jobs_list(self, call: ToolCall) -> ToolResult:
+    def list_jobs(self, call: ToolCall) -> ToolResult:
         """Lista jobs do mais recente ao mais antigo, paginados por ``limit``/``offset``.
 
         O repositório devolve em ordem crescente de ``updated_at``; sem corte, uma
@@ -464,7 +471,7 @@ class JobTools(ToolBase, tool_prefix="jobs"):
         except Exception as exc:  # noqa: BLE001
             return ToolResult(ok=False, tool_name=call.name, error=str(exc))
 
-    def jobs_get(self, call: ToolCall) -> ToolResult:
+    def get_job(self, call: ToolCall) -> ToolResult:
         """Retorna job."""
         job_id = self._resolve_job_id(call.arguments.get("job_id"), allow_recent_fallback=True)
         if job_id is None:
@@ -486,23 +493,23 @@ class JobTools(ToolBase, tool_prefix="jobs"):
 
 
 class TaskToolsValidator(ValidatableTool):
-    """Validação de policy para as famílias ``tasks_*`` e ``jobs_*``."""
+    """Validação de policy para as tools de task e job."""
 
-    def _validate_tasks_create(self, call: ToolCall) -> None:
+    def _validate_create_task(self, call: ToolCall) -> None:
         """Exige description não vazia."""
         description = call.arguments.get("description")
         if not isinstance(description, str) or not description.strip():
-            raise ToolPolicyError("tasks_create requer 'description' não vazia")
+            raise ToolPolicyError("create_task requer 'description' não vazia")
 
-    def _validate_tasks_cancel(self, call: ToolCall) -> None:
+    def _validate_cancel_task(self, call: ToolCall) -> None:
         """Exige task_id inteiro."""
         task_id = call.arguments.get("task_id")
         if not isinstance(task_id, int) or isinstance(task_id, bool):
-            raise ToolPolicyError("tasks_cancel requer 'task_id' inteiro")
+            raise ToolPolicyError("cancel_task requer 'task_id' inteiro")
 
-    def _validate_tasks_list(self, call: ToolCall) -> None:
+    def _validate_list_tasks(self, call: ToolCall) -> None:
         """Sem filtro só é aceito dentro de um job atual; ``limit``/``offset`` são inteiros."""
-        _validate_page_args("tasks_list", call.arguments)
+        _validate_page_args("list_tasks", call.arguments)
         filt = call.arguments.get("filters") or {}
         has_top_level_filter = any(
             call.arguments.get(k) is not None
@@ -512,16 +519,16 @@ class TaskToolsValidator(ValidatableTool):
         if not has_top_level_filter and not has_dict_filter and resolve_current_job_id() is None:
             raise ToolPolicyError(TASKS_LIST_FILTER_HINT)
 
-    def _validate_jobs_list(self, call: ToolCall) -> None:
+    def _validate_list_jobs(self, call: ToolCall) -> None:
         """Filtros são opcionais; ``limit``/``offset``, quando informados, são inteiros."""
-        _validate_page_args("jobs_list", call.arguments)
+        _validate_page_args("list_jobs", call.arguments)
 
-    def _validate_jobs_get(self, call: ToolCall) -> None:
-        """jobs_get não exige job_id obrigatório (usa fallback)."""
+    def _validate_get_job(self, call: ToolCall) -> None:
+        """get_job não exige job_id obrigatório (usa fallback)."""
 
 
 def register(registry, policy, config) -> TaskTools:
-    """Registra as famílias tasks_*/jobs_* no registry e a validação na policy.
+    """Registra as tools de task/job no registry e a validação na policy.
 
     Retorna a instância de TaskTools para o executor injetar o serviço de
     criação e o lookup de runs ao vivo.

@@ -30,10 +30,10 @@ from .host_sampling import (
 _logger = logging.getLogger(__name__)
 
 _HOST_TOOL_NAMES = [
-    "host_processes",
-    "host_process_inspect",
-    "host_process_sample",
-    "host_memory",
+    "list_host_processes",
+    "inspect_host_process",
+    "sample_host_process",
+    "get_host_memory",
 ]
 
 _SENSITIVE_KEY_RE = re.compile(
@@ -147,7 +147,16 @@ def _parse_pressure(path: Path) -> dict[str, dict[str, float | int]]:
     return result
 
 
-class HostTools(ToolBase, tool_prefix="host"):
+class HostTools(
+    ToolBase,
+    tool_prefix="host",
+    tool_public_methods=(
+        "list_host_processes",
+        "inspect_host_process",
+        "sample_host_process",
+        "get_host_memory",
+    ),
+):
     """Observabilidade read-only do host, limitada a processos do mesmo usuário."""
 
     def __init__(
@@ -181,7 +190,7 @@ class HostTools(ToolBase, tool_prefix="host"):
         """Injeta cancelamento cooperativo usado fora do transporte MCP."""
         self._cancel_checker = checker
 
-    def host_processes(self, call: ToolCall) -> ToolResult:
+    def list_host_processes(self, call: ToolCall) -> ToolResult:
         """Lista processos visíveis pertencentes ao mesmo usuário do Quimera."""
         if not self._proc_root.is_dir():
             return self._unsupported(call.name)
@@ -244,7 +253,7 @@ class HostTools(ToolBase, tool_prefix="host"):
             data=payload,
         )
 
-    def host_process_inspect(self, call: ToolCall) -> ToolResult:
+    def inspect_host_process(self, call: ToolCall) -> ToolResult:
         """Inspeciona memória, FDs, inotify e filhos de um processo do mesmo usuário."""
         if not self._proc_root.is_dir():
             return self._unsupported(call.name)
@@ -282,7 +291,7 @@ class HostTools(ToolBase, tool_prefix="host"):
         )
         return ToolResult(ok=True, tool_name=call.name, content=content, data=process)
 
-    def host_process_sample(self, call: ToolCall) -> ToolResult:
+    def sample_host_process(self, call: ToolCall) -> ToolResult:
         """Amostra um processo ao longo do tempo e calcula deltas/tendências.
 
         A operação permanece read-only. O resultado não interpreta crescimento
@@ -396,7 +405,7 @@ class HostTools(ToolBase, tool_prefix="host"):
             data=payload,
         )
 
-    def host_memory(self, call: ToolCall) -> ToolResult:
+    def get_host_memory(self, call: ToolCall) -> ToolResult:
         """Retorna RAM, swap, load average e PSI de memória do host."""
         if not self._proc_root.is_dir():
             return self._unsupported(call.name)
@@ -716,74 +725,74 @@ class HostToolsValidator(ValidatableTool):
 
     _SORTS = frozenset({"rss", "hwm", "pid", "name"})
 
-    def _validate_host_processes(self, call: ToolCall) -> None:
+    def _validate_list_host_processes(self, call: ToolCall) -> None:
         query = str(call.arguments.get("query") or "")
         if len(query) > 200:
-            raise ToolPolicyError("host_processes.query aceita no máximo 200 caracteres")
+            raise ToolPolicyError("list_host_processes.query aceita no máximo 200 caracteres")
         try:
             limit = int(call.arguments.get("limit", 100))
         except (TypeError, ValueError) as exc:
-            raise ToolPolicyError("host_processes.limit deve ser inteiro") from exc
+            raise ToolPolicyError("list_host_processes.limit deve ser inteiro") from exc
         if not 1 <= limit <= 500:
-            raise ToolPolicyError("host_processes.limit deve estar entre 1 e 500")
+            raise ToolPolicyError("list_host_processes.limit deve estar entre 1 e 500")
         sort_by = str(call.arguments.get("sort", "rss"))
         if sort_by not in self._SORTS:
-            raise ToolPolicyError(f"host_processes.sort deve ser um de {sorted(self._SORTS)}")
+            raise ToolPolicyError(f"list_host_processes.sort deve ser um de {sorted(self._SORTS)}")
 
-    def _validate_host_process_inspect(self, call: ToolCall) -> None:
+    def _validate_inspect_host_process(self, call: ToolCall) -> None:
         if "pid" not in call.arguments:
-            raise ToolPolicyError("host_process_inspect requer 'pid'")
+            raise ToolPolicyError("inspect_host_process requer 'pid'")
         try:
             pid = int(call.arguments["pid"])
         except (TypeError, ValueError) as exc:
-            raise ToolPolicyError("host_process_inspect.pid deve ser inteiro positivo") from exc
+            raise ToolPolicyError("inspect_host_process.pid deve ser inteiro positivo") from exc
         if pid <= 0:
-            raise ToolPolicyError("host_process_inspect.pid deve ser inteiro positivo")
+            raise ToolPolicyError("inspect_host_process.pid deve ser inteiro positivo")
 
-    def _validate_host_process_sample(self, call: ToolCall) -> None:
+    def _validate_sample_host_process(self, call: ToolCall) -> None:
         if "pid" not in call.arguments:
-            raise ToolPolicyError("host_process_sample requer 'pid'")
+            raise ToolPolicyError("sample_host_process requer 'pid'")
         try:
             pid = int(call.arguments["pid"])
         except (TypeError, ValueError) as exc:
-            raise ToolPolicyError("host_process_sample.pid deve ser inteiro positivo") from exc
+            raise ToolPolicyError("sample_host_process.pid deve ser inteiro positivo") from exc
         if pid <= 0:
-            raise ToolPolicyError("host_process_sample.pid deve ser inteiro positivo")
+            raise ToolPolicyError("sample_host_process.pid deve ser inteiro positivo")
 
         try:
             duration_seconds = float(call.arguments.get("duration_seconds", 5.0))
         except (TypeError, ValueError) as exc:
             raise ToolPolicyError(
-                "host_process_sample.duration_seconds deve ser um número"
+                "sample_host_process.duration_seconds deve ser um número"
             ) from exc
         if not 0.5 <= duration_seconds <= 60.0:
             raise ToolPolicyError(
-                "host_process_sample.duration_seconds deve estar entre 0.5 e 60"
+                "sample_host_process.duration_seconds deve estar entre 0.5 e 60"
             )
 
         try:
             interval_ms = int(call.arguments.get("interval_ms", 500))
         except (TypeError, ValueError) as exc:
-            raise ToolPolicyError("host_process_sample.interval_ms deve ser inteiro") from exc
+            raise ToolPolicyError("sample_host_process.interval_ms deve ser inteiro") from exc
         if not 100 <= interval_ms <= 5000:
             raise ToolPolicyError(
-                "host_process_sample.interval_ms deve estar entre 100 e 5000"
+                "sample_host_process.interval_ms deve estar entre 100 e 5000"
             )
         if interval_ms > duration_seconds * 1000:
             raise ToolPolicyError(
-                "host_process_sample.interval_ms não pode exceder a duração total"
+                "sample_host_process.interval_ms não pode exceder a duração total"
             )
         sample_count = ceil(duration_seconds / (interval_ms / 1000.0)) + 1
         if sample_count > _MAX_PROCESS_SAMPLES:
             raise ToolPolicyError(
-                f"host_process_sample aceita no máximo {_MAX_PROCESS_SAMPLES} amostras; "
+                f"sample_host_process aceita no máximo {_MAX_PROCESS_SAMPLES} amostras; "
                 "aumente interval_ms ou reduza duration_seconds"
             )
         include_fds = call.arguments.get("include_fds", True)
         if not isinstance(include_fds, bool):
-            raise ToolPolicyError("host_process_sample.include_fds deve ser booleano")
+            raise ToolPolicyError("sample_host_process.include_fds deve ser booleano")
 
-    def _validate_host_memory(self, call: ToolCall) -> None:
+    def _validate_get_host_memory(self, call: ToolCall) -> None:
         return
 
 

@@ -129,15 +129,15 @@ def test_prompt_includes_render_debug_block_when_active():
     assert "Counter" in debug_block
     # Sem TUI (modo pipe): só o renderer de texto puro, sem a tool da TUI.
     assert "renderer de texto puro" in debug_block
-    assert "tui_screenshot" not in debug_block
+    assert "capture_tui_screenshot" not in debug_block
     assert "render.ansi" not in debug_block
     assert "<!--" not in debug_block
     session_block = _extract_block(prompt, "session_state")
     assert "LOG DA APLICAÇÃO: /tmp/test/data/logs/app-test-session.log" in session_block
 
 
-def test_prompt_debug_block_describes_tui_screenshot_when_textual_is_active():
-    """Com a TUI Textual não há stream ANSI; o prompt aponta a tool tui_screenshot."""
+def test_prompt_debug_block_describes_capture_tui_screenshot_when_textual_is_active():
+    """Com a TUI Textual não há stream ANSI; o prompt aponta a tool capture_tui_screenshot."""
     session_state = {
         "session_id": "test-session",
         "current_job_id": 123,
@@ -145,7 +145,7 @@ def test_prompt_debug_block_describes_tui_screenshot_when_textual_is_active():
         "current_dir": ".",
         "render_debug_active": True,
         "render_log_path": "/tmp/test/data/logs/render/render.jsonl",
-        "tui_screenshot_available": True,
+        "capture_tui_screenshot_available": True,
         "render_screenshots_dir": "/tmp/test/data/logs/render/screenshots",
         "metrics_path": "/tmp/test/data/logs/metrics/test-session.jsonl",
     }
@@ -160,7 +160,7 @@ def test_prompt_debug_block_describes_tui_screenshot_when_textual_is_active():
 
     debug_block = _extract_block(prompt, "debug_state")
     assert debug_block.startswith("Logs: /tmp/test/data/logs/render/render.jsonl (jsonl)")
-    assert "`tui_screenshot`" in debug_block
+    assert "`capture_tui_screenshot`" in debug_block
     assert "/tmp/test/data/logs/render/screenshots" in debug_block
     assert "tui_scroll_clamped" in debug_block
     assert "tui_resize" in debug_block
@@ -170,7 +170,7 @@ def test_prompt_debug_block_describes_tui_screenshot_when_textual_is_active():
     assert "Counter" in debug_block
 
 
-def test_prompt_ignores_tui_screenshot_flag_without_render_debug():
+def test_prompt_ignores_capture_tui_screenshot_flag_without_render_debug():
     """A tool só é anunciada dentro do bloco de debug."""
     session_state = {
         "session_id": "test-session",
@@ -178,7 +178,7 @@ def test_prompt_ignores_tui_screenshot_flag_without_render_debug():
         "workspace_root": "/tmp/test",
         "current_dir": ".",
         "render_debug_active": False,
-        "tui_screenshot_available": True,
+        "capture_tui_screenshot_available": True,
         "render_screenshots_dir": "/tmp/test/data/logs/render/screenshots",
     }
 
@@ -190,7 +190,7 @@ def test_prompt_ignores_tui_screenshot_flag_without_render_debug():
 
     prompt = builder.build(agent="codex", history=[{"role": "human", "content": "pedido"}])
 
-    assert "tui_screenshot" not in prompt
+    assert "capture_tui_screenshot" not in prompt
     assert "screenshots" not in prompt
 
 
@@ -486,7 +486,7 @@ def test_prompt_omits_generic_delegation_contract_from_route_rules():
     prompt = builder.build(agent="codex", history=[{"role": "human", "content": "delegue"}])
 
     assert "Delegação padrão:" not in prompt
-    assert "tool estruturada `tasks_delegate`" not in prompt
+    assert "tool estruturada `delegate_task`" not in prompt
     assert "target_agent" not in prompt
     assert "fallback_agents" not in prompt
 
@@ -510,7 +510,7 @@ def test_orchestrator_prompt_requires_delegation_and_forbids_direct_execution():
     assert "não edite arquivos" in rules_block
     assert "não rode comandos nem testes" in rules_block
     assert "é obrigatório chamar ao menos um agente" in rules_block
-    assert "tool `tasks_delegate`" in rules_block
+    assert "tool `delegate_task`" in rules_block
     assert "target_agent" in rules_block
     assert "request" in rules_block
 
@@ -531,7 +531,7 @@ def test_orchestrator_prompt_does_not_assume_mcp_transport():
 
     rules_block = _extract_block(prompt, "rules")
     assert "MCP" not in rules_block
-    assert "tool `tasks_delegate`" in rules_block
+    assert "tool `delegate_task`" in rules_block
     assert "tool `ask_user`" in rules_block
 
 
@@ -554,7 +554,7 @@ def test_delegation_prompt_does_not_induce_redelegation_nor_assume_transport():
     rules_block = _extract_block(prompt, "delegation_rules")
     assert "[ACK:<DELEGATION_ID>]" in rules_block
     assert "Continue do ponto já avançado" in rules_block
-    assert "tool `tasks_delegate`" not in rules_block
+    assert "tool `delegate_task`" not in rules_block
     assert "Delegação padrão:" not in rules_block
     assert "target_agent" not in rules_block
     assert "fallback_agents" not in rules_block
@@ -587,7 +587,7 @@ def test_delegation_prompt_uses_dedicated_template_without_human_context():
         from_agent="codex",
         request_override="Compare o resultado com o contrato.",
         prompt_kind=PromptKind.DELEGATION,
-        # Mesmos parâmetros da tool `tasks_delegate`: o delegado nunca é o falante primário.
+        # Mesmos parâmetros da tool `delegate_task`: o delegado nunca é o falante primário.
         primary=False,
     )
 
@@ -747,7 +747,7 @@ def test_delegation_template_has_no_human_placeholders():
     assert "{recent_conversation}" not in template_text
     assert "{shared_state_json}" not in template_text
     assert "MCP" not in template_text
-    assert "`tasks_delegate`" not in template_text
+    assert "`delegate_task`" not in template_text
 
 
 def test_prompt_shared_state():

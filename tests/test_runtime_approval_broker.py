@@ -95,7 +95,7 @@ def test_delegate_internal_auto_approved_with_server_side_budget(tmp_path):
 
     result = executor.execute(
         ToolCall(
-            name="tasks_delegate",
+            name="delegate_task",
             arguments={"target_agent": "codex", "request": "x"},
             metadata=_trusted(delegation_budget=1),
         )
@@ -130,7 +130,7 @@ def test_tasks_uses_dedicated_approval_flag_through_broker(tmp_path):
 
     result = executor.execute(
         ToolCall(
-            name="tasks_create",
+            name="create_task",
             arguments={"description": "documentar fluxo"},
             metadata=_trusted(),
         ),
@@ -151,7 +151,7 @@ def test_delegate_http_external_requires_user_approval(tmp_path):
 
     result = executor.execute(
         ToolCall(
-            name="tasks_delegate",
+            name="delegate_task",
             arguments={"target_agent": "codex", "request": "x"},
             metadata=_trusted(transport="http_mcp", run_id="external-run"),
         )
@@ -184,28 +184,28 @@ def test_exec_command_approval_summary_does_not_duplicate_command(tmp_path):
     assert "flags: tty" in summary
 
 
-def test_http_request_risk_depends_on_method_and_mutations_prompt(tmp_path):
+def test_send_http_request_risk_depends_on_method_and_mutations_prompt(tmp_path):
     approval = MagicMock()
     approval.approve.return_value = False
     executor = ToolExecutor(ToolRuntimeConfig(workspace=Workspace(tmp_path)), approval)
 
     assert executor.approval_broker.classify(
-        ToolCall(name="http_request", arguments={"url": "https://example.com", "method": "GET"})
+        ToolCall(name="send_http_request", arguments={"url": "https://example.com", "method": "GET"})
     ) == RiskLevel.NETWORK
     assert executor.approval_broker.classify(
-        ToolCall(name="http_request", arguments={"url": "https://example.com", "method": "POST"})
+        ToolCall(name="send_http_request", arguments={"url": "https://example.com", "method": "POST"})
     ) == RiskLevel.WRITE
     assert executor.approval_broker.classify(
-        ToolCall(name="http_request", arguments={"url": "https://example.com", "method": "DELETE"})
+        ToolCall(name="send_http_request", arguments={"url": "https://example.com", "method": "DELETE"})
     ) == RiskLevel.DESTRUCTIVE
     assert executor.would_require_approval(
-        ToolCall(name="http_request", arguments={"url": "https://example.com", "method": "DELETE"})
+        ToolCall(name="send_http_request", arguments={"url": "https://example.com", "method": "DELETE"})
     ) is True
 
 
-def test_memory_delete_is_destructive_and_requires_approval(tmp_path):
+def test_delete_memory_is_destructive_and_requires_approval(tmp_path):
     executor = ToolExecutor(ToolRuntimeConfig(workspace=Workspace(tmp_path)), MagicMock())
-    call = ToolCall(name="memory_delete", arguments={"namespace": "workspace"})
+    call = ToolCall(name="delete_memory", arguments={"namespace": "workspace"})
     assert executor.approval_broker.classify(call) == RiskLevel.DESTRUCTIVE
     assert executor.would_require_approval(call) is True
 
@@ -219,7 +219,7 @@ def test_all_native_tools_have_explicit_approval_risk_classification():
         | ApprovalBroker._SHELL_TOOLS
         | ApprovalBroker._DESTRUCTIVE_TOOLS
         | ApprovalBroker._DELEGATION_TOOLS
-        | {"http_request"}
+        | {"send_http_request"}
     )
     native_names = {spec.name for spec in TOOL_SPECS}
 
@@ -238,9 +238,9 @@ def test_strict_policy_does_not_auto_approve_mutations_misclassified_as_read_or_
 
     for call in (
         ToolCall(name="replace_text", arguments={"path": "x", "old": "a", "new": "b"}),
-        ToolCall(name="git_fetch", arguments={}),
-        ToolCall(name="browser_start", arguments={}),
-        ToolCall(name="browser_click", arguments={"session_id": "x", "selector": "button"}),
+        ToolCall(name="fetch_git_remote", arguments={}),
+        ToolCall(name="start_browser", arguments={}),
+        ToolCall(name="click_element", arguments={"session_id": "x", "selector": "button"}),
     ):
         assert executor.policy.requires_approval(call) is True
         assert executor.would_require_approval(call) is True, call.name
@@ -275,7 +275,7 @@ def test_replace_text_approval_tracks_and_serializes_by_path(tmp_path):
     ]
 
 
-def test_git_add_approval_summary_is_not_redundant(tmp_path):
+def test_stage_git_files_approval_summary_is_not_redundant(tmp_path):
     """Summary de approval deve evitar origem/tool repetidas para rota simples."""
     approval = MagicMock()
     approval.approve.return_value = False
@@ -283,7 +283,7 @@ def test_git_add_approval_summary_is_not_redundant(tmp_path):
 
     result = executor.execute(
         ToolCall(
-            name="git_add",
+            name="stage_git_files",
             arguments={"paths": "."},
             metadata=_trusted(transport="http_mcp", run_id="external-run"),
         )
@@ -303,7 +303,7 @@ def test_delegate_http_external_requires_approval_even_with_allowlisted_argument
 
     result = executor.execute(
         ToolCall(
-            name="tasks_delegate",
+            name="delegate_task",
             arguments={"target_agent": "codex", "request": "x", "allowlisted": True},
             metadata=_trusted(transport="http_mcp", run_id="external-run"),
         )
@@ -318,10 +318,10 @@ def test_delegate_http_external_requires_approval_even_with_allowlisted_argument
 def test_http_mcp_cannot_spoof_internal_transport_via_meta():
     """Verifica que Test http mcp cannot spoof internal transport via meta."""
     executor = MagicMock()
-    executor.registry.names.return_value = ["tasks_delegate"]
+    executor.registry.names.return_value = ["delegate_task"]
     executor.config.mcp_tool_pool_workers = 4
     executor.config.delegation_budget_per_run = 8
-    executor.execute.return_value = ToolResult(ok=True, tool_name="tasks_delegate", content="ok")
+    executor.execute.return_value = ToolResult(ok=True, tool_name="delegate_task", content="ok")
     server = MCPServer(executor)
     out = io.StringIO()
 
@@ -331,7 +331,7 @@ def test_http_mcp_cannot_spoof_internal_transport_via_meta():
             "id": 1,
             "method": "tools/call",
             "params": {
-                "name": "tasks_delegate",
+                "name": "delegate_task",
                 "arguments": {"target_agent": "codex", "request": "x"},
                 "_meta": {"transport": "internal_mcp", "run_id": "evil", "approval_scope_id": "evil"},
             },
@@ -357,7 +357,7 @@ def test_http_mcp_allowlisted_argument_does_not_bypass_approval(tmp_path):
 
     result = executor.execute(
         ToolCall(
-            name="tasks_delegate",
+            name="delegate_task",
             arguments={"target_agent": "codex", "request": "x", "allowlisted": True},
             metadata=_trusted(transport="http_mcp", run_id="external-run"),
         )
@@ -378,7 +378,7 @@ def test_caller_cannot_increase_approval_budget(tmp_path):
 
     result = executor.execute(
         ToolCall(
-            name="tasks_delegate",
+            name="delegate_task",
             arguments={"target_agent": "codex", "request": "x", "approval_budget": 1000},
             metadata=_trusted(delegation_budget=1),
         )
@@ -397,7 +397,7 @@ def test_caller_cannot_pass_approval_scope_id_argument(tmp_path):
 
     result = executor.execute(
         ToolCall(
-            name="tasks_delegate",
+            name="delegate_task",
             arguments={"target_agent": "codex", "request": "x", "approval_scope_id": "evil"},
         )
     )
@@ -422,7 +422,7 @@ def test_delegation_budget_is_consumed_atomically_for_parallel_calls(tmp_path):
         barrier.wait()
         result = executor.execute(
             ToolCall(
-                name="tasks_delegate",
+                name="delegate_task",
                 arguments={"target_agent": "codex", "request": "x"},
                 metadata=_trusted(delegation_budget=1),
             )
@@ -846,7 +846,7 @@ def test_dangerous_command_still_blocked(tmp_path):
     approval.approve.assert_not_called()
 
 
-def test_git_push_requires_strong_confirmation_and_is_blocked_in_mcp_shell(tmp_path):
+def test_push_git_commits_requires_strong_confirmation_and_is_blocked_in_mcp_shell(tmp_path):
     """Verifica que Test git push requires strong confirmation and is blocked in mcp shell."""
     approval = MagicMock()
     approval.approve.return_value = True
@@ -867,7 +867,7 @@ def test_delegate_rejects_all_reserved_fields(tmp_path):
     for field in ("allowlisted", "approval_budget", "approval_scope_id", "transport", "run_id", "parent_run_id"):
         result = executor.execute(
             ToolCall(
-                name="tasks_delegate",
+                name="delegate_task",
                 arguments={"target_agent": "codex", "request": "x", field: "evil"},
             )
         )
@@ -949,7 +949,7 @@ def test_delegate_scope_limits_caller_and_target_agent(tmp_path):
             run_id="run-1",
             transport="internal_mcp",
             server_origin="tool_executor",
-            tool_name="tasks_delegate",
+            tool_name="delegate_task",
             agent_name="claude",
             target_agent_name="codex",
             risk=RiskLevel.DELEGATION,
@@ -960,14 +960,14 @@ def test_delegate_scope_limits_caller_and_target_agent(tmp_path):
 
     codex = executor.execute(
         ToolCall(
-            name="tasks_delegate",
+            name="delegate_task",
             arguments={"target_agent": "codex", "request": "x"},
             metadata=_trusted(run_id="run-1", agent_name="claude", delegation_budget=0),
         )
     )
     gemini = executor.execute(
         ToolCall(
-            name="tasks_delegate",
+            name="delegate_task",
             arguments={"target_agent": "gemini", "request": "x"},
             metadata=_trusted(run_id="run-1", agent_name="claude", delegation_budget=0),
         )

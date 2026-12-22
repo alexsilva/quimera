@@ -44,7 +44,7 @@ class ToolSearchTools:
         executor = self._executor_ref() if self._executor_ref is not None else None
         return resolve_tool_schemas(executor)
 
-    def tool_search(self, call: ToolCall) -> ToolResult:
+    def search_tools(self, call: ToolCall) -> ToolResult:
         """Retorna schemas completos das tools pedidas e as habilita no escopo."""
         names = [str(name) for name in call.arguments.get("names") or []]
         query = str(call.arguments.get("query") or "").strip()
@@ -82,7 +82,7 @@ class ToolSearchTools:
         if not tools_payload:
             payload["note"] = (
                 "Nenhuma ferramenta corresponde ao pedido. Refine a query ou "
-                "consulte o catálogo na descrição de tool_search."
+                "consulte o catálogo na descrição de search_tools."
             )
 
         return ToolResult(
@@ -116,23 +116,23 @@ class ToolSearchTools:
 class ToolSearchValidator(ValidatableTool):
     """Valida apenas argumentos; a tool é estritamente read-only."""
 
-    def _validate_tool_search(self, call: ToolCall) -> None:
+    def _validate_search_tools(self, call: ToolCall) -> None:
         names = call.arguments.get("names")
         query = call.arguments.get("query")
         if names is not None:
             if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-                raise ToolPolicyError("tool_search.names deve ser uma lista de strings")
+                raise ToolPolicyError("search_tools.names deve ser uma lista de strings")
         if query is not None and not isinstance(query, str):
-            raise ToolPolicyError("tool_search.query deve ser string")
+            raise ToolPolicyError("search_tools.query deve ser string")
         if not names and not str(query or "").strip():
-            raise ToolPolicyError("tool_search exige 'names' e/ou 'query'")
+            raise ToolPolicyError("search_tools exige 'names' e/ou 'query'")
         max_results = call.arguments.get("max_results")
         if max_results is not None:
             if not isinstance(max_results, int) or isinstance(max_results, bool):
-                raise ToolPolicyError("tool_search.max_results deve ser inteiro")
+                raise ToolPolicyError("search_tools.max_results deve ser inteiro")
             if not 1 <= max_results <= TOOL_SEARCH_MAX_RESULTS:
                 raise ToolPolicyError(
-                    "tool_search.max_results deve estar entre 1 e "
+                    "search_tools.max_results deve estar entre 1 e "
                     f"{TOOL_SEARCH_MAX_RESULTS}"
                 )
 

@@ -99,8 +99,8 @@ def test_decision_consult_builds_delegation_and_surfaces_transport_failure():
     assert agent == "claude" and kwargs["prompt_kind"] == PromptKind.DELEGATION
     assert kwargs["delegation_only"] and kwargs["persist_history"] is False
     assert "estado persistido" in kwargs["delegation"]["context"]
-    assert "workflows_finish" in kwargs["delegation"]["expected"]
-    assert "workflows_replan" in kwargs["delegation"]["expected"]
+    assert "finish_workflow" in kwargs["delegation"]["expected"]
+    assert "replan_workflow" in kwargs["delegation"]["expected"]
 
     def broken(agent, **kwargs):
         raise ConnectionError("rede caiu")

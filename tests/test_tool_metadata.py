@@ -43,25 +43,25 @@ def test_parallel_safe_tools_are_explicit_and_read_only():
     assert {
         "read_file",
         "grep_search",
-        "web_search",
-        "tasks_list",
-        "git_status",
-        "host_process_sample",
+        "search_web",
+        "list_tasks",
+        "get_git_status",
+        "sample_host_process",
     } <= parallel_safe
     assert parallel_safe.isdisjoint({
         "write_file",
         "run_shell",
-        "tasks_delegate",
+        "delegate_task",
         "ask_user",
-        "browser_navigate",
-        "memory_retrieve",
+        "navigate_browser",
+        "retrieve_memory",
     })
     assert all(not TOOL_METADATA[name].mutates for name in parallel_safe)
 
 
 def test_destructive_and_shell_tools_have_explicit_risk():
     assert TOOL_METADATA["remove_file"].risk == ToolRisk.DESTRUCTIVE
-    assert TOOL_METADATA["memory_delete"].risk == ToolRisk.DESTRUCTIVE
+    assert TOOL_METADATA["delete_memory"].risk == ToolRisk.DESTRUCTIVE
     assert TOOL_METADATA["run_shell"].risk == ToolRisk.SHELL
     assert TOOL_METADATA["exec_command"].risk == ToolRisk.SHELL
 
@@ -76,9 +76,9 @@ def test_http_profiles_are_derived_from_metadata():
     assert HTTP_READ_LOCAL_TOOLS == tools_for_http_profile("read-local")
     assert HTTP_READ_TOOLS == tools_for_http_profile("read")
     assert HTTP_AGENT_TOOLS == tools_for_http_profile("agent")
-    assert "git_fetch" not in HTTP_READ_TOOLS
-    assert "git_fetch" in HTTP_AGENT_TOOLS
-    assert {"host_processes", "host_process_inspect", "host_memory"} <= HTTP_READ_LOCAL_TOOLS
+    assert "fetch_git_remote" not in HTTP_READ_TOOLS
+    assert "fetch_git_remote" in HTTP_AGENT_TOOLS
+    assert {"list_host_processes", "inspect_host_process", "get_host_memory"} <= HTTP_READ_LOCAL_TOOLS
 
 
 def test_unknown_tool_requires_approval_fail_closed(tmp_path: Path):
@@ -95,22 +95,22 @@ def test_unknown_tool_requires_approval_fail_closed(tmp_path: Path):
 
 
 def test_capability_metadata_preserves_multi_requirement_for_tasks():
-    assert TOOL_METADATA["tasks_create"].capabilities == ("task_db", "tasks")
-    assert TOOL_METADATA["tasks_list"].capabilities == ("task_db",)
-    assert TOOL_METADATA["tasks_delegate"].capabilities == ("delegate",)
-    assert TOOL_METADATA["tasks_cancel"].capabilities == ("task_db", "delegate")
+    assert TOOL_METADATA["create_task"].capabilities == ("task_db", "tasks")
+    assert TOOL_METADATA["list_tasks"].capabilities == ("task_db",)
+    assert TOOL_METADATA["delegate_task"].capabilities == ("delegate",)
+    assert TOOL_METADATA["cancel_task"].capabilities == ("task_db", "delegate")
 
 
-def test_tui_screenshot_is_read_only_diagnostic_gated_by_capability():
+def test_capture_tui_screenshot_is_read_only_diagnostic_gated_by_capability():
     """Só existe com --debug e TUI ativa; grava nos logs da sessão, não no workspace."""
-    metadata = TOOL_METADATA["tui_screenshot"]
+    metadata = TOOL_METADATA["capture_tui_screenshot"]
 
-    assert metadata.capabilities == ("tui_screenshot",)
+    assert metadata.capabilities == ("capture_tui_screenshot",)
     assert metadata.risk == ToolRisk.READ
     assert metadata.mutates is False
     assert metadata.approval == ApprovalMode.NONE
     assert metadata.parallel_safe is True
-    assert "tui_screenshot" in tools_for_http_profile("read-local")
+    assert "capture_tui_screenshot" in tools_for_http_profile("read-local")
 
 
 def test_read_only_modes_fail_closed_for_mutating_tools():

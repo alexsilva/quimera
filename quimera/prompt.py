@@ -135,7 +135,7 @@ class PromptBuilder:
         os_info = ""
         render_debug_active = False
         render_log_path = ""
-        tui_screenshot_available = False
+        capture_tui_screenshot_available = False
         render_screenshots_dir = ""
         metrics_path = ""
         app_log_path = ""
@@ -156,12 +156,12 @@ class PromptBuilder:
             os_info = self.session_state.get("os_info", "")
             render_debug_active = bool(self.session_state.get("render_debug_active", False))
             render_log_path = self.session_state.get("render_log_path", "")
-            tui_screenshot_available = render_debug_active and bool(
-                self.session_state.get("tui_screenshot_available", False)
+            capture_tui_screenshot_available = render_debug_active and bool(
+                self.session_state.get("capture_tui_screenshot_available", False)
             )
             render_screenshots_dir = (
                 self.session_state.get("render_screenshots_dir", "")
-                if tui_screenshot_available
+                if capture_tui_screenshot_available
                 else ""
             )
             metrics_path = self.session_state.get("metrics_path", "")
@@ -221,7 +221,7 @@ class PromptBuilder:
             os_info=os_info,
             render_debug_active=render_debug_active,
             render_log_path=render_log_path,
-            tui_screenshot_available=tui_screenshot_available,
+            capture_tui_screenshot_available=capture_tui_screenshot_available,
             render_screenshots_dir=render_screenshots_dir,
             metrics_path=metrics_path,
             app_log_path=app_log_path,

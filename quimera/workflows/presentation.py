@@ -48,7 +48,7 @@ def task_payload(view: TaskView, *, include_result: bool) -> dict[str, Any]:
                 data["report"] = handoff.report[:_RESULT_REPORT_CHARS]
                 if len(handoff.report) > _RESULT_REPORT_CHARS:
                     data["report_truncated"] = (
-                        f"relatorio completo em tasks_list (id={view.link.task_id})"
+                        f"relatorio completo em list_tasks (id={view.link.task_id})"
                     )
             data["handoff"] = {
                 "agent": handoff.agent,
@@ -65,7 +65,7 @@ def task_payload(view: TaskView, *, include_result: bool) -> dict[str, Any]:
 
 
 def snapshot_payload(snapshot: WorkflowSnapshot, *, include_results: bool = False) -> dict[str, Any]:
-    """Estado do workflow para a tool ``workflows_status``."""
+    """Estado do workflow para a tool ``get_workflow_status``."""
     workflow = snapshot.workflow
     return {
         "workflow_id": workflow.id,

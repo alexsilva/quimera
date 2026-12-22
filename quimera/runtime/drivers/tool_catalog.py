@@ -84,7 +84,7 @@ _WORKFLOW_PLAN_PROPERTIES: dict[str, Any] = {
 
 TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec(
-        name='host_processes',
+        name='list_host_processes',
         description='Lista processos do host pertencentes ao mesmo usuário do Quimera, com memória e estado estruturados. Read-only e Linux-only.',
         parameters={'type': 'object',
  'properties': {'query': {'type': 'string',
@@ -103,7 +103,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='host_process_inspect',
+        name='inspect_host_process',
         description='Inspeciona um processo do mesmo usuário no host Linux: RSS/HWM, swap, threads, FDs, sockets, pipes, inotify, filhos, cwd e executável. Read-only.',
         parameters={'type': 'object',
  'properties': {'pid': {'type': 'integer', 'minimum': 1,
@@ -116,7 +116,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='host_process_sample',
+        name='sample_host_process',
         description='Amostra um processo do mesmo usuário ao longo do tempo e calcula deltas/tendências de memória, threads, CPU, FDs e inotify. Read-only; não classifica crescimento como leak.',
         parameters={'type': 'object',
  'properties': {'pid': {'type': 'integer', 'minimum': 1,
@@ -135,7 +135,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='host_memory',
+        name='get_host_memory',
         description='Retorna memória RAM, swap, load average, uptime e PSI de memória do host Linux. Read-only.',
         parameters={'type': 'object', 'properties': {}, 'required': []},
         output_schema={'type': 'object',
@@ -145,7 +145,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='tui_screenshot',
+        name='capture_tui_screenshot',
         description='Captura a tela atual da interface Textual do Quimera: devolve as linhas visíveis em texto (o que o humano vê no terminal) com a geometria do feed (scroll_y, max_scroll_y, altura do container, slots, posição do primeiro slot) e salva o SVG no diretório de screenshots da sessão. Só existe com --debug e a TUI ativa. Use antes de teorizar sobre bugs de layout.',
         parameters={'type': 'object',
  'properties': {'filename': {'type': 'string',
@@ -460,12 +460,12 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='tasks_create',
+        name='create_task',
         description='Cria uma task pelo mesmo fluxo do comando /task: o roteador escolhe o '
                     'executor pelo effective_score e outro agente revisa o resultado. Para '
-                    'escolher o alvo você mesmo, sem fila nem revisão, use tasks_delegate. '
+                    'escolher o alvo você mesmo, sem fila nem revisão, use delegate_task. '
                     'Retorna task_id, job_id, agente atribuído, tipo e status; acompanhe o '
-                    'resultado com tasks_list usando o ID.',
+                    'resultado com list_tasks usando o ID.',
         parameters={'type': 'object',
  'properties': {'description': {'type': 'string',
                                 'description': 'Descrição completa da task a executar.'}},
@@ -482,7 +482,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
                                         'status': {'type': 'string'},
                                         'monitor_with': {'type': 'object',
                                                          'properties': {'tool': {'type': 'string',
-                                                                                 'enum': ['tasks_list']},
+                                                                                 'enum': ['list_tasks']},
                                                                         'arguments': {'type': 'object',
                                                                                       'properties': {'id': {'type': 'integer'}},
                                                                                       'required': ['id']}},
@@ -491,8 +491,8 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='tasks_delegate',
-        description="Delega uma tarefa a um agente que você escolhe, sem fila nem revisão (para o fluxo roteado com revisão por outro agente, use tasks_create). Use quando precisar de especialidade específica, revisão independente, execução paralela ou fallback entre agentes existentes. Use 'list_agents' para descobrir agentes ativos, incluindo conexões registradas no workspace. Toda delegação é registrada como task no banco (job/task), acompanhável via 'tasks_list'/'jobs_get' em qualquer transporte; com wait=false a tool retorna imediatamente job_id/task_id e o resultado final fica salvo na task; 'tasks_cancel' aborta uma delegação em execução (apenas quem delegou).",
+        name='delegate_task',
+        description="Delega uma tarefa a um agente que você escolhe, sem fila nem revisão (para o fluxo roteado com revisão por outro agente, use create_task). Use quando precisar de especialidade específica, revisão independente, execução paralela ou fallback entre agentes existentes. Use 'list_agents' para descobrir agentes ativos, incluindo conexões registradas no workspace. Toda delegação é registrada como task no banco (job/task), acompanhável via 'list_tasks'/'get_job' em qualquer transporte; com wait=false a tool retorna imediatamente job_id/task_id e o resultado final fica salvo na task; 'cancel_task' aborta uma delegação em execução (apenas quem delegou).",
         parameters={'type': 'object',
  'properties': {'target_agent': {'type': 'string',
                                  'description': "Nome do agente obtido por 'list_agents'."},
@@ -549,7 +549,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
                          'description': 'Padrão: true — bloqueia até o(s) agente(s) responderem e '
                                         'retorna a resposta. Quando false, registra a delegação '
                                         'como task, retorna imediatamente job_id/task_id e executa '
-                                        'em background; acompanhe com tasks_list (o resultado '
+                                        'em background; acompanhe com list_tasks (o resultado '
                                         'final é salvo na task). Via HTTP MCP sem SSE a delegação '
                                         'é sempre assíncrona, equivalente a wait=false.'}},
  'required': ['target_agent', 'request']},
@@ -559,7 +559,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
                             'description': 'Concatenated agent responses. Multi-step prefixed with '
                                            "'[agent_name] response'. Com wait=false (ou HTTP MCP "
                                            'sem SSE), JSON com job_id/task_id/status para '
-                                           'acompanhamento via tasks_list.'},
+                                           'acompanhamento via list_tasks.'},
                 'data': {'type': 'object',
                          'description': 'IDs de rastreamento da delegação quando o banco de tasks '
                                         'está configurado. Em falha, failure_receipt traz o '
@@ -579,7 +579,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='tasks_list',
+        name='list_tasks',
         description='Lista tarefas, da mais recente à mais antiga, em páginas de limit itens '
                     '(padrão 20) a partir de offset. Sem filtros devolve as tasks do job '
                     'atual; use job_id para outro job e status, assigned_to ou id para '
@@ -626,7 +626,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='tasks_cancel',
+        name='cancel_task',
         description='Cancela uma delegação em execução identificada por task_id. Permitido '
                     'apenas ao agente que delegou (ou ao humano); o alvo é terminado e a task '
                     'transiciona para status cancelled com recibo do ocorrido. A checagem de '
@@ -654,12 +654,12 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='workflows_create',
+        name='create_workflow',
         description='Publica um workflow: plano estruturado (objetivo, tasks com dependências e '
                     'critérios de aceite verificáveis) validado de forma determinística e salvo de '
                     'forma atômica e idempotente. Use para trabalho amplo com etapas dependentes '
-                    'ou paralelizáveis; para tarefa simples resolva direto ou use tasks_delegate. '
-                    'O workflow fica "ready" até workflows_start. dry_run=true só valida.',
+                    'ou paralelizáveis; para tarefa simples resolva direto ou use delegate_task. '
+                    'O workflow fica "ready" até start_workflow. dry_run=true só valida.',
         parameters={'type': 'object',
  'properties': {**_WORKFLOW_PLAN_PROPERTIES,
                 'idempotency_key': {'type': 'string',
@@ -669,17 +669,17 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         output_schema=_WORKFLOW_OUTPUT,
     ),
     ToolSpec(
-        name='workflows_start',
+        name='start_workflow',
         description='Inicia a execução distribuída do workflow: tasks independentes rodam em '
                     'paralelo, dependentes aguardam o aceite das predecessoras (incluindo revisão). '
-                    'Não bloqueia: acompanhe com workflows_status. Requer a mesma aprovação de '
-                    'tasks_create. Repetir a chamada é idempotente.',
+                    'Não bloqueia: acompanhe com get_workflow_status. Requer a mesma aprovação de '
+                    'create_task. Repetir a chamada é idempotente.',
         parameters={'type': 'object', 'properties': {'workflow_id': _WORKFLOW_ID},
  'required': ['workflow_id']},
         output_schema=_WORKFLOW_OUTPUT,
     ),
     ToolSpec(
-        name='workflows_status',
+        name='get_workflow_status',
         description='Estado do workflow lido do banco: status, versão do plano, contagens, '
                     'tasks (responsável, dependências, tentativas) e, com include_results, os '
                     'handoffs das tasks concluídas. Sem workflow_id lista os workflows abertos. '
@@ -693,7 +693,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         output_schema=_WORKFLOW_OUTPUT,
     ),
     ToolSpec(
-        name='workflows_control',
+        name='control_workflow',
         description='Pausa (nenhuma task nova é reivindicada; o que já executa termina) ou '
                     'retoma um workflow. Somente o agente coordenador que o criou.',
         parameters={'type': 'object',
@@ -703,13 +703,13 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         output_schema=_WORKFLOW_OUTPUT,
     ),
     ToolSpec(
-        name='workflows_replan',
+        name='replan_workflow',
         description='Aplica uma nova versão do plano quando houver evidência de que ele precisa '
                     'mudar. Envie a lista COMPLETA de tasks; as concluídas e idênticas (com '
                     'dependências válidas) são preservadas, as alteradas ou removidas são '
                     'substituídas/canceladas e a versão anterior fica no histórico. base_version '
                     'deve ser a versão vigente. Há limite de replanejamentos. Requer a mesma '
-                    'aprovação de tasks_create.',
+                    'aprovação de create_task.',
         parameters={'type': 'object',
  'properties': {'workflow_id': _WORKFLOW_ID,
                 'base_version': {'type': 'integer', 'minimum': 1,
@@ -719,7 +719,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         output_schema=_WORKFLOW_OUTPUT,
     ),
     ToolSpec(
-        name='workflows_cancel',
+        name='cancel_workflow',
         description='Cancela o workflow: tasks não terminais viram cancelled e as execuções '
                     'ativas (com seus subprocessos) são interrompidas; outros workflows não são '
                     'afetados. Somente o agente coordenador que o criou.',
@@ -730,7 +730,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         output_schema=_WORKFLOW_OUTPUT,
     ),
     ToolSpec(
-        name='workflows_finish',
+        name='finish_workflow',
         description='Conclusão explícita pelo coordenador. completed: só com todas as tasks '
                     'aceitas e critérios globais verificados; summary é a síntese final com '
                     'evidências. blocked: faltam informações ou há impedimento real (o workflow '
@@ -745,14 +745,14 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         output_schema=_WORKFLOW_OUTPUT,
     ),
     ToolSpec(
-        name='jobs_list',
+        name='list_jobs',
         description='Lista jobs de sessão do mais recente ao mais antigo, em páginas de limit '
                     'itens (padrão 20) a partir de offset. O content é um objeto {total, '
                     'offset, limit, next_offset, items}: repasse next_offset em offset para a '
                     'página seguinte (null na última; truncated=true enquanto houver mais). '
                     'Como offset pagina o estado no momento da chamada, alterações entre páginas '
                     'podem deslocar itens; use next_offset como dica, não como snapshot fixo. '
-                    'Use status ou created_by para filtrar e jobs_get para um job específico.',
+                    'Use status ou created_by para filtrar e get_job para um job específico.',
         parameters={'type': 'object',
  'properties': {'status': {'type': 'string',
                            'description': 'Filtrar por status, como planning, active, completed ou '
@@ -783,7 +783,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='jobs_get',
+        name='get_job',
         description='Obtém detalhes de um job específico.',
         parameters={'type': 'object',
  'properties': {'job_id': {'type': 'integer',
@@ -800,7 +800,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='web_search',
+        name='search_web',
         description='Pesquisa na internet usando DuckDuckGo Lite. Retorna uma lista de resultados (título, URL, trecho).',
         parameters={'type': 'object',
  'properties': {'query': {'type': 'string', 'description': 'Termo de busca na internet.'},
@@ -815,8 +815,8 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='web_fetch',
-        description='Faz uma requisição HTTP GET a uma URL e extrai o conteúdo textual. Útil para ler páginas web retornadas por web_search.',
+        name='fetch_webpage',
+        description='Faz uma requisição HTTP GET a uma URL e extrai o conteúdo textual. Útil para ler páginas web retornadas por search_web.',
         parameters={'type': 'object',
  'properties': {'url': {'type': 'string',
                         'description': 'URL completa (incluindo https://) da página a ser lida.'},
@@ -834,8 +834,8 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='http_request',
-        description='Faz uma requisição HTTP (GET/POST/PUT/PATCH/DELETE/HEAD) com headers e corpo opcionais. Diferente de web_fetch, preserva status e corpo bruto para APIs.',
+        name='send_http_request',
+        description='Faz uma requisição HTTP (GET/POST/PUT/PATCH/DELETE/HEAD) com headers e corpo opcionais. Diferente de fetch_webpage, preserva status e corpo bruto para APIs.',
         parameters={'type': 'object',
  'properties': {'url': {'type': 'string', 'description': 'URL completa http/https.'},
                 'method': {'type': 'string',
@@ -858,7 +858,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='todo_write',
+        name='write_todos',
         description='Cria ou atualiza itens de TODO session-scoped. Mantém exatamente um in_progress por job.',
         parameters={'type': 'object',
  'properties': {'todos': {'type': 'array',
@@ -899,7 +899,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='todo_list',
+        name='list_todos',
         description='Lista todos os itens TODO da sessão atual.',
         parameters={'type': 'object', 'properties': {}, 'required': []},
         output_schema={'type': 'object',
@@ -909,7 +909,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='memory_save',
+        name='save_memory',
         description='Salva ou atualiza uma entrada determinística de memória estruturada do workspace, sem expor o arquivo interno.',
         parameters={'type': 'object',
  'properties': {'namespace': {'type': 'string',
@@ -920,7 +920,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
                 'value': {'description': 'Valor JSON-serializable a persistir.'},
                 'tags': {'type': 'array',
                          'items': {'type': 'string'},
-                         'description': 'Tags da entrada, filtráveis no memory_retrieve; tokens '
+                         'description': 'Tags da entrada, filtráveis no retrieve_memory; tokens '
                                         "sem path (letras, números, '.', '_', ':' ou '-'). Cada "
                                         'save substitui as tags da entrada: lista vazia limpa; '
                                         'se omitidas, extrai do campo tags do value quando o '
@@ -940,7 +940,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'revision', 'namespace', 'key', 'updated_at']},
     ),
     ToolSpec(
-        name='memory_retrieve',
+        name='retrieve_memory',
         description='Recupera memória estruturada do workspace por namespace, key, prefixo ou tags, sem busca semântica.',
         parameters={'type': 'object',
  'properties': {'namespace': {'type': 'string', 'description': 'Filtra por namespace exato.'},
@@ -983,7 +983,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'revision', 'entries']},
     ),
     ToolSpec(
-        name='memory_delete',
+        name='delete_memory',
         description='Remove uma chave específica ou um namespace inteiro da memória do workspace.',
         parameters={'type': 'object',
  'properties': {'namespace': {'type': 'string', 'description': 'Namespace alvo.'},
@@ -997,7 +997,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='memory_list_namespaces',
+        name='list_memory_namespaces',
         description='Lista namespaces ativos na memória do workspace, a quantidade de chaves e o updated_at mais recente de cada um.',
         parameters={'type': 'object', 'properties': {}, 'required': []},
         output_schema={'type': 'object',
@@ -1007,7 +1007,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='git_status',
+        name='get_git_status',
         description='Retorna o status do repositório git de forma estruturada: branch atual, arquivos staged/unstaged/untracked, e distância ao upstream (ahead/behind).',
         parameters={'type': 'object', 'properties': {}, 'required': []},
         output_schema={'type': 'object',
@@ -1025,7 +1025,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='git_log',
+        name='get_git_log',
         description='Lista commits recentes de forma estruturada (hash, autor, data, mensagem).',
         parameters={'type': 'object',
  'properties': {'max_count': {'type': 'integer',
@@ -1051,7 +1051,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='git_diff',
+        name='get_git_diff',
         description='Retorna o diff do repositório. Pode mostrar alterações não staged (padrão), staged (staged=true) ou entre dois refs (ref1, ref2). Filtro opcional por arquivo (path).',
         parameters={'type': 'object',
  'properties': {'staged': {'type': 'boolean',
@@ -1076,7 +1076,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='git_branch',
+        name='list_git_branches',
         description='Lista branches locais (e opcionalmente remotas) do repositório.',
         parameters={'type': 'object',
  'properties': {'all': {'type': 'boolean',
@@ -1100,7 +1100,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='git_fetch',
+        name='fetch_git_remote',
         description='Faz fetch de um remote, atualizando refs remotas locais sem alterar branches locais nem o working tree.',
         parameters={'type': 'object',
  'properties': {'remote': {'type': 'string', 'description': 'Nome do remote (padrão: origin).'},
@@ -1118,7 +1118,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='git_add',
+        name='stage_git_files',
         description='Adiciona arquivos ao índice (staging area). Equivale a `git add <paths>`.',
         parameters={'type': 'object',
  'properties': {'paths': {'oneOf': [{'type': 'string'},
@@ -1136,7 +1136,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='git_commit',
+        name='create_git_commit',
         description='Cria um commit com os arquivos staged e a mensagem fornecida.',
         parameters={'type': 'object',
  'properties': {'message': {'type': 'string', 'description': 'Mensagem do commit (obrigatória).'},
@@ -1155,7 +1155,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='git_checkout',
+        name='checkout_git_branch',
         description='Muda para uma branch existente ou cria uma nova (create=true). Force-push e mudanças destrutivas devem ser feitas via run_shell com aprovação explícita.',
         parameters={'type': 'object',
  'properties': {'branch': {'type': 'string',
@@ -1175,7 +1175,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='git_push',
+        name='push_git_commits',
         description='Faz push para um remote. Force-push (--force / -f) é bloqueado; use run_shell com aprovação explícita se necessário.',
         parameters={'type': 'object',
  'properties': {'remote': {'type': 'string', 'description': 'Nome do remote (padrão: origin).'},
@@ -1246,7 +1246,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_start',
+        name='start_browser',
         description='Inicia uma sessão persistente de Chrome/Chromium para testar sites e games web. Pode abrir uma URL imediatamente.',
         parameters={'type': 'object',
  'properties': {'url': {'type': 'string',
@@ -1292,7 +1292,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_status',
+        name='get_browser_status',
         description='Lista sessões de navegador ativas, URLs e títulos.',
         parameters={'type': 'object', 'properties': {}, 'required': []},
         output_schema={'type': 'object',
@@ -1303,10 +1303,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_close',
+        name='close_browser',
         description='Encerra uma sessão de navegador e libera seus processos.',
         parameters={'type': 'object',
- 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por browser_start.'}},
+ 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por start_browser.'}},
  'required': ['session_id']},
         output_schema={'type': 'object',
  'properties': {'ok': {'type': 'boolean'},
@@ -1316,10 +1316,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_navigate',
+        name='navigate_browser',
         description='Navega uma sessão existente para outra URL.',
         parameters={'type': 'object',
- 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por browser_start.'},
+ 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por start_browser.'},
                 'url': {'type': 'string'},
                 'wait_until': {'type': 'string',
                                'enum': ['commit', 'domcontentloaded', 'load', 'networkidle']},
@@ -1335,10 +1335,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_snapshot',
+        name='get_page_snapshot',
         description='Retorna texto da página e inventário de elementos interativos com seletores e coordenadas. Use antes de clicar ou digitar.',
         parameters={'type': 'object',
- 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por browser_start.'},
+ 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por start_browser.'},
                 'selector': {'type': 'string', 'description': 'Seletor CSS do elemento alvo.'},
                 'max_text_chars': {'type': 'integer', 'minimum': 100, 'maximum': 100000},
                 'max_elements': {'type': 'integer', 'minimum': 1, 'maximum': 1000},
@@ -1354,10 +1354,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_click',
+        name='click_element',
         description='Clica por seletor CSS ou por coordenadas. Coordenadas são úteis para canvas e games web.',
         parameters={'type': 'object',
- 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por browser_start.'},
+ 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por start_browser.'},
                 'selector': {'type': 'string', 'description': 'Seletor CSS do elemento alvo.'},
                 'x': {'type': 'number'},
                 'y': {'type': 'number'},
@@ -1377,10 +1377,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_type',
+        name='type_text',
         description='Limpa opcionalmente e digita texto em input, textarea ou elemento editável.',
         parameters={'type': 'object',
- 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por browser_start.'},
+ 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por start_browser.'},
                 'selector': {'type': 'string', 'description': 'Seletor CSS do elemento alvo.'},
                 'text': {'type': 'string'},
                 'clear': {'type': 'boolean'},
@@ -1394,10 +1394,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_press',
+        name='press_key',
         description='Pressiona uma tecla ou combinação. Sem selector, envia ao foco atual; duration_ms mantém a tecla pressionada para games.',
         parameters={'type': 'object',
- 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por browser_start.'},
+ 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por start_browser.'},
                 'key': {'type': 'string',
                         'description': 'Ex.: Enter, ArrowLeft, Space, Control+A.'},
                 'selector': {'type': 'string', 'description': 'Seletor CSS do elemento alvo.'},
@@ -1411,10 +1411,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_mouse',
+        name='control_mouse',
         description='Controla mouse em baixo nível para canvas/games: move, down, up, click ou wheel.',
         parameters={'type': 'object',
- 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por browser_start.'},
+ 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por start_browser.'},
                 'action': {'type': 'string', 'enum': ['move', 'down', 'up', 'click', 'wheel']},
                 'x': {'type': 'number'},
                 'y': {'type': 'number'},
@@ -1433,10 +1433,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_wait',
+        name='wait_for_condition',
         description='Espera tempo, estado de um seletor ou expressão JavaScript ficar verdadeira.',
         parameters={'type': 'object',
- 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por browser_start.'},
+ 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por start_browser.'},
                 'selector': {'type': 'string', 'description': 'Seletor CSS do elemento alvo.'},
                 'state': {'type': 'string', 'enum': ['attached', 'detached', 'visible', 'hidden']},
                 'expression': {'type': 'string'},
@@ -1452,10 +1452,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_evaluate',
+        name='evaluate_javascript',
         description='Executa JavaScript na página e retorna um valor serializável. Útil para estado interno, canvas e diagnósticos.',
         parameters={'type': 'object',
- 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por browser_start.'},
+ 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por start_browser.'},
                 'expression': {'type': 'string'},
                 'arg': {}},
  'required': ['session_id', 'expression']},
@@ -1467,10 +1467,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_screenshot',
+        name='capture_page_screenshot',
         description='Salva screenshot da página inteira, viewport ou elemento no diretório de artefatos do workspace (não no diretório de trabalho do projeto).',
         parameters={'type': 'object',
- 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por browser_start.'},
+ 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por start_browser.'},
                 'path': {'type': 'string',
                          'description': 'Nome ou subpath relativo a '
                                         'artifacts/browser/<session_id>/. Padrão <timestamp>.png.'},
@@ -1486,10 +1486,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_console',
+        name='read_console_logs',
         description='Lê mensagens console.log/warn/error e erros JavaScript capturados desde o início da sessão.',
         parameters={'type': 'object',
- 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por browser_start.'},
+ 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por start_browser.'},
                 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 1000},
                 'clear': {'type': 'boolean'}},
  'required': ['session_id']},
@@ -1501,10 +1501,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='browser_network',
+        name='read_network_requests',
         description='Lê requests e responses recentes, incluindo status HTTP e tipo de recurso.',
         parameters={'type': 'object',
- 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por browser_start.'},
+ 'properties': {'session_id': {'type': 'string', 'description': 'ID retornado por start_browser.'},
                 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 1000},
                 'clear': {'type': 'boolean'}},
  'required': ['session_id']},
@@ -1516,7 +1516,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
-        name='tool_search',
+        name='search_tools',
         description='Habilita ferramentas adicionais sob demanda. Além do conjunto essencial já visível, o runtime possui outras ferramentas cujo schema completo só é entregue quando solicitado. Informe nomes exatos em names e/ou uma query de busca por palavra-chave; as ferramentas retornadas ficam habilitadas para os próximos passos desta execução.',
         parameters={'type': 'object',
  'properties': {'names': {'type': 'array', 'items': {'type': 'string'},

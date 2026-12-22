@@ -6,10 +6,10 @@ o roteador e a revisão que já existem para `/task`. O agente principal continu
 responsável pelo objetivo; o runtime distribui, acompanha e o consulta só quando
 há uma decisão a tomar.
 
-Para trabalho simples, o agente resolve sozinho ou usa `tasks_delegate`. O
+Para trabalho simples, o agente resolve sozinho ou usa `delegate_task`. O
 workflow é a opção para trabalho amplo, com etapas dependentes ou
 paralelizáveis. O prompt do chat não menciona essa opção; só o prompt do
-orquestrador a menciona, como alternativa a `tasks_delegate` para cumprir a
+orquestrador a menciona, como alternativa a `delegate_task` para cumprir a
 exigência de chamar agentes.
 
 ## Componentes
@@ -34,7 +34,7 @@ com os executores de task (`setup_task_executors`) e parado com eles. Só uma
 sessão do Quimera coordena os workflows de um workspace: a que detém o
 `CoordinationLock` (`flock` em `tasks.workflows.lock`, ao lado do `tasks.db`,
 liberado pelo sistema quando o processo morre). Uma segunda sessão no mesmo
-workspace não adota, não reconcilia e recusa `workflows_*` e `/workflow` com
+workspace não adota, não reconcilia e recusa as tools de workflow e `/workflow` com
 erro explícito; quando o lock fica livre, ela assume e faz a recuperação. O
 `TaskExecutorPool` injeta os ganchos de workflow no `TaskRunner` e no
 `TaskReviewer` e registra as execuções vivas por task, para que o cancelamento
@@ -183,7 +183,7 @@ escrita são serializadas.
   estruturado, quem decide é o status declarado;
 - guarda no handoff o relatório da entrega (`report`: o texto da resposta fora
   do bloco, até 24 mil caracteres). Ele chega ao revisor, às dependentes, a
-  quem refaz e ao coordenador (`workflows_status` com `include_results`); antes
+  quem refaz e ao coordenador (`get_workflow_status` com `include_results`); antes
   só o JSON era gravado e a lista de achados escrita no relatório se perdia.
 
 Todas as escritas de estado de uma task de workflow levam
@@ -215,7 +215,7 @@ reconcile decide o que resta:
 
 A transição de conclusão é um compare-and-set pelo estado e pela versão do
 plano lida no snapshot: um replanejamento aplicado entre a leitura e a decisão
-a anula (o mesmo vale para `workflows_finish completed`).
+a anula (o mesmo vale para `finish_workflow completed`).
 
 Uma task interrompida por cancelamento ou replanejamento não conta como falha
 do agente executor.
@@ -223,17 +223,17 @@ do agente executor.
 Nos pontos de decisão (`completed` ou `blocked`), o coordenador consulta o
 agente principal uma vez por motivo, até `max_consults`, por uma delegação de
 background sem auto-aprovação. O principal verifica as evidências e chama
-`workflows_finish` (completed, blocked ou failed) ou `workflows_replan`.
+`finish_workflow` (completed, blocked ou failed) ou `replan_workflow`.
 
 Na partida, `recover()` adota no job atual os workflows abertos de sessões
 anteriores, devolve à fila as tasks que estavam em execução (nova tentativa) ou
 em revisão, e pausa os que estavam em `running`. Nada é declarado concluído
 porque estava em execução antes do reinício. O coordenador retoma com
-`workflows_control resume`.
+`control_workflow resume`.
 
 ## Replanejamento
 
-`workflows_replan` recebe a lista completa de tasks e a `base_version` vigente.
+`replan_workflow` recebe a lista completa de tasks e a `base_version` vigente.
 Na mesma transação, ele:
 
 - grava a nova versão em `workflow_plans`, preservando as anteriores;
@@ -250,25 +250,25 @@ recusada, e `max_replans` limita o número de replanejamentos.
 
 | Tool | Aprovação | Quem pode |
 |---|---|---|
-| `workflows_create` (`dry_run` só valida) | não (só grava em `ready`) | qualquer agente com identidade confiável |
-| `workflows_start` | mesma de `tasks_create` | coordenador |
-| `workflows_status` | não (leitura) | qualquer agente |
-| `workflows_control` (pause/resume) | não | coordenador |
-| `workflows_replan` | mesma de `tasks_create` | coordenador |
-| `workflows_cancel` | não | coordenador |
-| `workflows_finish` | não | coordenador |
+| `create_workflow` (`dry_run` só valida) | não (só grava em `ready`) | qualquer agente com identidade confiável |
+| `start_workflow` | mesma de `create_task` | coordenador |
+| `get_workflow_status` | não (leitura) | qualquer agente |
+| `control_workflow` (pause/resume) | não | coordenador |
+| `replan_workflow` | mesma de `create_task` | coordenador |
+| `cancel_workflow` | não | coordenador |
+| `finish_workflow` | não | coordenador |
 
-As tools aparecem por `tool_search` (não são essenciais) e ficam bloqueadas no
+As tools aparecem por `search_tools` (não são essenciais) e ficam bloqueadas no
 modo debate. Os executores das tasks rodam com a mesma auto-aprovação de tools
-das tasks de `/task`, o que só acontece depois que o `workflows_start` passou
+das tasks de `/task`, o que só acontece depois que o `start_workflow` passou
 pela aprovação de criação de tasks. Dentro de uma task de workflow (run id
-`agentrun:wf…`), `workflows_create`, `workflows_start` e `workflows_replan` são
+`agentrun:wf…`), `create_workflow`, `start_workflow` e `replan_workflow` são
 recusadas, o que impede cascatas de workflows com permissão herdada. Um
-`tasks_delegate` feito a partir dessa task gera um run filho com o mesmo
+`delegate_task` feito a partir dessa task gera um run filho com o mesmo
 prefixo (`agentrun:wf…-d<id>`), então a recusa vale em qualquer profundidade
 de delegação. Com o modo orquestrador ativo, um agente delegado pelo
 orquestrador também não pode usar essas três tools (mesma regra do
-`tasks_delegate`).
+`delegate_task`).
 
 O humano usa `/workflow [list|show <id>|pause <id>|resume <id>|cancel <id>]`.
 

@@ -1,4 +1,4 @@
-"""Tools workflows_*: contrato, dono, aprovação, descoberta e bloqueio por modo."""
+"""Tools de workflow: contrato, dono, aprovação, descoberta e bloqueio por modo."""
 import json
 from types import SimpleNamespace
 
@@ -42,30 +42,30 @@ def _plan(**extra):
 
 def test_create_start_status_roundtrip(env):
     harness, tools = env
-    created = tools.workflows_create(_call("workflows_create", **_plan()))
+    created = tools.create_workflow(_call("create_workflow", **_plan()))
     assert created.ok and created.data["status"] == "ready" and created.data["created"] is True
     workflow_id = created.data["workflow_id"]
     assert created.data["next"]["arguments"] == {"workflow_id": workflow_id}
-    again = tools.workflows_create(_call("workflows_create", **_plan()))
+    again = tools.create_workflow(_call("create_workflow", **_plan()))
     assert again.data["workflow_id"] == workflow_id and again.data["created"] is False
 
-    started = tools.workflows_start(_call("workflows_start", workflow_id=workflow_id))
+    started = tools.start_workflow(_call("start_workflow", workflow_id=workflow_id))
     assert started.ok and started.data["status"] == "running"
-    status = tools.workflows_status(_call("workflows_status", agent="a1", workflow_id=workflow_id))
+    status = tools.get_workflow_status(_call("get_workflow_status", agent="a1", workflow_id=workflow_id))
     assert status.ok and status.data["counts"]["total"] == 2
     assert [i["item"] for i in status.data["work_items"]] == ["T1", "T2"]
     assert status.data["work_items"][1]["depends_on"] == ["T1"]
-    listing = tools.workflows_status(_call("workflows_status", agent="a1"))
+    listing = tools.get_workflow_status(_call("get_workflow_status", agent="a1"))
     assert [w["workflow_id"] for w in listing.data["workflows"]] == [workflow_id]
 
 
 def test_dry_run_validates_without_persisting(env):
     harness, tools = env
-    result = tools.workflows_create(_call("workflows_create", dry_run=True, **_plan()))
+    result = tools.create_workflow(_call("create_workflow", dry_run=True, **_plan()))
     assert result.ok and result.data["valid"] is True
     assert harness.workflows.list_workflows() == []
-    bad = tools.workflows_create(
-        _call("workflows_create", dry_run=True, objective="x",
+    bad = tools.create_workflow(
+        _call("create_workflow", dry_run=True, objective="x",
               work_items=[task_spec("A", deps=["B"]), task_spec("B", deps=["A"])])
     )
     assert not bad.ok and "ciclo" in bad.error
@@ -73,75 +73,75 @@ def test_dry_run_validates_without_persisting(env):
 
 def test_only_the_coordinator_can_mutate(env):
     harness, tools = env
-    workflow_id = tools.workflows_create(_call("workflows_create", **_plan())).data["workflow_id"]
+    workflow_id = tools.create_workflow(_call("create_workflow", **_plan())).data["workflow_id"]
     for name, extra in (
-        ("workflows_start", {}),
-        ("workflows_cancel", {}),
-        ("workflows_control", {"action": "pause"}),
-        ("workflows_finish", {"outcome": "failed", "summary": "x"}),
+        ("start_workflow", {}),
+        ("cancel_workflow", {}),
+        ("control_workflow", {"action": "pause"}),
+        ("finish_workflow", {"outcome": "failed", "summary": "x"}),
     ):
         denied = getattr(tools, name)(_call(name, agent="intruso", workflow_id=workflow_id, **extra))
         assert not denied.ok and "coordenador" in denied.error, name
-    anonymous = tools.workflows_start(_call("workflows_start", agent=None, workflow_id=workflow_id))
+    anonymous = tools.start_workflow(_call("start_workflow", agent=None, workflow_id=workflow_id))
     assert not anonymous.ok and "identidade" in anonymous.error
     assert harness.workflows.get(workflow_id).status.value == "ready"
-    no_identity = tools.workflows_create(_call("workflows_create", agent=None, **_plan()))
+    no_identity = tools.create_workflow(_call("create_workflow", agent=None, **_plan()))
     assert not no_identity.ok
 
 
 def test_replan_pause_resume_cancel_and_finish_flow(env):
     harness, tools = env
-    wf = tools.workflows_create(_call("workflows_create", **_plan())).data["workflow_id"]
-    tools.workflows_start(_call("workflows_start", workflow_id=wf))
-    paused = tools.workflows_control(_call("workflows_control", workflow_id=wf, action="pause"))
+    wf = tools.create_workflow(_call("create_workflow", **_plan())).data["workflow_id"]
+    tools.start_workflow(_call("start_workflow", workflow_id=wf))
+    paused = tools.control_workflow(_call("control_workflow", workflow_id=wf, action="pause"))
     assert paused.data["status"] == "paused"
-    resumed = tools.workflows_control(_call("workflows_control", workflow_id=wf, action="resume"))
+    resumed = tools.control_workflow(_call("control_workflow", workflow_id=wf, action="resume"))
     assert resumed.data["status"] == "running"
 
-    replanned = tools.workflows_replan(
-        _call("workflows_replan", workflow_id=wf, base_version=1,
+    replanned = tools.replan_workflow(
+        _call("replan_workflow", workflow_id=wf, base_version=1,
               objective="Corrigir sincronizacao",
               work_items=[task_spec("T1"), task_spec("T2", deps=["T1"]), task_spec("T3", deps=["T2"])])
     )
     assert replanned.ok and replanned.data["plan_version"] == 2
     assert replanned.data["replan"]["applied"] is True
-    stale = tools.workflows_replan(
-        _call("workflows_replan", workflow_id=wf, base_version=1, objective="x",
+    stale = tools.replan_workflow(
+        _call("replan_workflow", workflow_id=wf, base_version=1, objective="x",
               work_items=[task_spec("Z")])
     )
     assert not stale.ok and "versao" in stale.error
 
-    premature = tools.workflows_finish(
-        _call("workflows_finish", workflow_id=wf, outcome="completed", summary="pronto")
+    premature = tools.finish_workflow(
+        _call("finish_workflow", workflow_id=wf, outcome="completed", summary="pronto")
     )
     assert not premature.ok and "sem aceite" in premature.error  # nao declara sem evidencia
-    blocked = tools.workflows_finish(
-        _call("workflows_finish", workflow_id=wf, outcome="blocked", summary="falta acesso ao banco")
+    blocked = tools.finish_workflow(
+        _call("finish_workflow", workflow_id=wf, outcome="blocked", summary="falta acesso ao banco")
     )
     assert blocked.ok and blocked.data["status"] == "blocked"
     assert blocked.data["result"] == "falta acesso ao banco"
-    cancelled = tools.workflows_cancel(_call("workflows_cancel", workflow_id=wf, reason="desistiu"))
+    cancelled = tools.cancel_workflow(_call("cancel_workflow", workflow_id=wf, reason="desistiu"))
     assert cancelled.ok and cancelled.data["status"] == "cancelled"
 
 
 def test_unavailable_without_session_binding(tmp_path):
     tools = WorkflowTools(ToolRuntimeConfig(workspace=Workspace(tmp_path)))
-    result = tools.workflows_status(_call("workflows_status"))
+    result = tools.get_workflow_status(_call("get_workflow_status"))
     assert not result.ok and "unavailable" in result.error
 
 
 @pytest.mark.parametrize(
     "name, arguments",
     [
-        ("workflows_create", {"objective": "x"}),
-        ("workflows_create", {"objective": "x", "work_items": [], "dry_run": "sim"}),
-        ("workflows_start", {}),
-        ("workflows_start", {"workflow_id": True}),
-        ("workflows_control", {"workflow_id": 1, "action": "stop"}),
-        ("workflows_replan", {"workflow_id": 1, "base_version": 0, "work_items": []}),
-        ("workflows_replan", {"workflow_id": 1, "base_version": 1}),
-        ("workflows_finish", {"workflow_id": 1, "outcome": "done", "summary": "x"}),
-        ("workflows_finish", {"workflow_id": 1, "outcome": "failed", "summary": " "}),
+        ("create_workflow", {"objective": "x"}),
+        ("create_workflow", {"objective": "x", "work_items": [], "dry_run": "sim"}),
+        ("start_workflow", {}),
+        ("start_workflow", {"workflow_id": True}),
+        ("control_workflow", {"workflow_id": 1, "action": "stop"}),
+        ("replan_workflow", {"workflow_id": 1, "base_version": 0, "work_items": []}),
+        ("replan_workflow", {"workflow_id": 1, "base_version": 1}),
+        ("finish_workflow", {"workflow_id": 1, "outcome": "done", "summary": "x"}),
+        ("finish_workflow", {"workflow_id": 1, "outcome": "failed", "summary": " "}),
     ],
 )
 def test_validator_rejects_malformed_arguments(tmp_path, name, arguments):
@@ -152,8 +152,8 @@ def test_validator_rejects_malformed_arguments(tmp_path, name, arguments):
 
 def test_registration_metadata_approval_and_discovery(tmp_path):
     names = [
-        "workflows_create", "workflows_start", "workflows_status", "workflows_control",
-        "workflows_replan", "workflows_cancel", "workflows_finish",
+        "create_workflow", "start_workflow", "get_workflow_status", "control_workflow",
+        "replan_workflow", "cancel_workflow", "finish_workflow",
     ]
     executor = ToolExecutor(ToolRuntimeConfig(workspace=Workspace(tmp_path)), None)
     unbound = {s["function"]["name"] for s in resolve_tool_schemas(executor)}
@@ -164,14 +164,14 @@ def test_registration_metadata_approval_and_discovery(tmp_path):
         assert executor.registry.get(name) is not None, name
         assert name in schemas, name
         assert get_tool_metadata(name) is not None, name
-        assert name not in ESSENTIAL_TOOLS  # descobertas por tool_search, sem inflar o prompt
-    # iniciar/replanejar disparam trabalho com auto-aprovacao: mesma aprovacao de tasks_create
-    assert get_tool_metadata("workflows_start").approval == ApprovalMode.TASK_CREATION
-    assert get_tool_metadata("workflows_replan").approval == ApprovalMode.TASK_CREATION
-    assert get_tool_metadata("workflows_status").mutates is False
+        assert name not in ESSENTIAL_TOOLS  # descobertas por search_tools, sem inflar o prompt
+    # iniciar/replanejar disparam trabalho com auto-aprovacao: mesma aprovacao de create_task
+    assert get_tool_metadata("start_workflow").approval == ApprovalMode.TASK_CREATION
+    assert get_tool_metadata("replan_workflow").approval == ApprovalMode.TASK_CREATION
+    assert get_tool_metadata("get_workflow_status").mutates is False
     for mode in ("planning", "analysis", "review", "design"):
         blocked = next(m for m in MODES.values() if m.name == mode).blocked_tools
-        assert "workflows_start" in blocked and "workflows_create" in blocked, mode
+        assert "start_workflow" in blocked and "create_workflow" in blocked, mode
     assert json.dumps(sorted(names)) == json.dumps(sorted(set(names)))
 
 
@@ -185,7 +185,7 @@ def test_registration_metadata_approval_and_discovery(tmp_path):
 )
 def test_workflow_task_runs_cannot_spawn_workflows(env, run_ids):
     harness, tools = env
-    created = tools.workflows_create(_call("workflows_create", **_plan()))
+    created = tools.create_workflow(_call("create_workflow", **_plan()))
     workflow_id = created.data["workflow_id"]
     trusted = TrustedToolExecutionContext(agent_name="claude", **run_ids)
 
@@ -193,32 +193,32 @@ def test_workflow_task_runs_cannot_spawn_workflows(env, run_ids):
         return ToolCall(name=name, arguments=arguments, metadata={"trusted_context": trusted})
 
     for call in (
-        inside("workflows_create", **_plan(idempotency_key="nested")),
-        inside("workflows_start", workflow_id=workflow_id),
-        inside("workflows_replan", workflow_id=workflow_id, base_version=1,
+        inside("create_workflow", **_plan(idempotency_key="nested")),
+        inside("start_workflow", workflow_id=workflow_id),
+        inside("replan_workflow", workflow_id=workflow_id, base_version=1,
                **_plan(objective="outro")),
     ):
         result = getattr(tools, call.name)(call)
         assert not result.ok and "dentro de uma task de workflow" in result.error
     assert len(harness.coordinator.list_workflows()) == 1
     # Consultar continua permitido dentro da task.
-    assert tools.workflows_status(inside("workflows_status", workflow_id=workflow_id)).ok
+    assert tools.get_workflow_status(inside("get_workflow_status", workflow_id=workflow_id)).ok
     # Fora de uma task de workflow (chat normal / decisão do coordenador) segue permitido.
-    assert tools.workflows_start(_call("workflows_start", workflow_id=workflow_id)).ok
+    assert tools.start_workflow(_call("start_workflow", workflow_id=workflow_id)).ok
 
 
 def test_orchestrated_subagent_cannot_spawn_workflows(env):
     harness, tools = env
     tools.set_orchestrator_provider(lambda: "claude")
     sub = TrustedToolExecutionContext(agent_name="a1", parent_agent="claude")
-    refused = tools.workflows_create(
-        ToolCall(name="workflows_create", arguments=_plan(), metadata={"trusted_context": sub})
+    refused = tools.create_workflow(
+        ToolCall(name="create_workflow", arguments=_plan(), metadata={"trusted_context": sub})
     )
     assert not refused.ok and "orquestrador" in refused.error
     assert harness.coordinator.list_workflows() == []
     # O orquestrador e agentes chamados direto pelo humano continuam podendo.
-    assert tools.workflows_create(_call("workflows_create", **_plan())).ok
-    assert tools.workflows_create(_call("workflows_create", agent="a1", **_plan())).ok
+    assert tools.create_workflow(_call("create_workflow", **_plan())).ok
+    assert tools.create_workflow(_call("create_workflow", agent="a1", **_plan())).ok
 
 
 def test_delegation_from_a_workflow_task_inherits_the_task_run_prefix(tmp_path):
@@ -235,11 +235,11 @@ def test_delegation_from_a_workflow_task_inherits_the_task_run_prefix(tmp_path):
         dispatch.reset_mock()
         trusted = TrustedToolExecutionContext(agent_name="codex", run_id=run_id)
         call = ToolCall(
-            name="tasks_delegate",
+            name="delegate_task",
             arguments={"target_agent": "b", "request": "investigue"},
             metadata={"trusted_context": trusted},
         )
-        assert delegate_tools.tasks_delegate(call).ok
+        assert delegate_tools.delegate_task(call).ok
         return dispatch.call_args.kwargs["delegation"]
 
     nested = delegated_run("agentrun:wf3-t9-a0-codex")

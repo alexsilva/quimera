@@ -1,4 +1,4 @@
-"""Contratos da família ``tasks_*``/``jobs_*`` (um verbo por tool, sem nome legado)."""
+"""Contratos das tools de task/job (um verbo por tool, sem nome legado)."""
 from __future__ import annotations
 
 import json
@@ -19,9 +19,12 @@ from quimera.runtime.tools import tasks as tasks_tools
 from quimera.runtime.tools.tasks import JobTools, TaskTools, TaskToolsValidator
 from quimera.workspace import Workspace
 
-LEGACY_NAMES = frozenset({"tasks", "list_tasks", "delegate", "list_jobs", "get_job"})
-TASK_FAMILY = ("tasks_create", "tasks_delegate", "tasks_list", "tasks_cancel")
-JOB_FAMILY = ("jobs_list", "jobs_get")
+LEGACY_NAMES = frozenset({
+    "tasks", "tasks_create", "tasks_delegate", "tasks_list", "tasks_cancel",
+    "delegate", "jobs_list", "jobs_get",
+})
+TASK_FAMILY = ("create_task", "delegate_task", "list_tasks", "cancel_task")
+JOB_FAMILY = ("list_jobs", "get_job")
 
 
 @pytest.fixture
@@ -48,26 +51,25 @@ def test_legacy_names_are_gone_from_registry_catalog_and_metadata(executor):
         assert name in TOOL_METADATA, name
 
 
-def test_families_follow_the_prefix_convention():
-    """Os handlers registrados seguem ``<prefixo>_<verbo>``, como git/memory/browser."""
+def test_families_follow_the_verb_first_convention():
+    """Os handlers usam verbo na frente e domínio como qualificador."""
     assert TaskTools._tool_prefix == "tasks"
     assert JobTools._tool_prefix == "jobs"
-    assert all(name.startswith("tasks_") for name in tasks_tools._TASK_TOOL_NAMES)
-    assert all(name.startswith("jobs_") for name in tasks_tools._JOB_TOOL_NAMES)
-    assert "tasks_delegate" in delegate_tools._DELEGATE_TOOL_NAMES
-    assert set(tasks_tools._TASK_TOOL_NAMES) | {"tasks_delegate"} == set(TASK_FAMILY)
+    assert set(tasks_tools._TASK_TOOL_NAMES) == {"create_task", "list_tasks", "cancel_task"}
     assert set(tasks_tools._JOB_TOOL_NAMES) == set(JOB_FAMILY)
+    assert "delegate_task" in delegate_tools._DELEGATE_TOOL_NAMES
+    assert set(tasks_tools._TASK_TOOL_NAMES) | {"delegate_task"} == set(TASK_FAMILY)
 
 
 @pytest.mark.parametrize(
     ("name", "risk", "mutates", "parallel_safe", "approval", "profiles"),
     [
-        ("tasks_create", ToolRisk.WRITE, True, False, ApprovalMode.TASK_CREATION, {"agent"}),
-        ("tasks_delegate", ToolRisk.DELEGATION, True, False, ApprovalMode.MUTATION, {"agent"}),
-        ("tasks_list", ToolRisk.READ, False, True, ApprovalMode.NONE, {"read-local", "read", "agent"}),
-        ("tasks_cancel", ToolRisk.WRITE, True, False, ApprovalMode.NONE, {"agent"}),
-        ("jobs_list", ToolRisk.READ, False, True, ApprovalMode.NONE, {"read-local", "read", "agent"}),
-        ("jobs_get", ToolRisk.READ, False, True, ApprovalMode.NONE, {"read-local", "read", "agent"}),
+        ("create_task", ToolRisk.WRITE, True, False, ApprovalMode.TASK_CREATION, {"agent"}),
+        ("delegate_task", ToolRisk.DELEGATION, True, False, ApprovalMode.MUTATION, {"agent"}),
+        ("list_tasks", ToolRisk.READ, False, True, ApprovalMode.NONE, {"read-local", "read", "agent"}),
+        ("cancel_task", ToolRisk.WRITE, True, False, ApprovalMode.NONE, {"agent"}),
+        ("list_jobs", ToolRisk.READ, False, True, ApprovalMode.NONE, {"read-local", "read", "agent"}),
+        ("get_job", ToolRisk.READ, False, True, ApprovalMode.NONE, {"read-local", "read", "agent"}),
     ],
 )
 def test_each_verb_carries_its_own_metadata(name, risk, mutates, parallel_safe, approval, profiles):
@@ -84,10 +86,10 @@ def test_cancel_no_longer_inherits_task_creation_approval(executor):
     """Cancelar deixa de pedir ao humano para aprovar uma "criação"; a gate é a checagem de dono."""
     policy = executor.policy
 
-    assert policy.requires_approval(ToolCall(name="tasks_create", arguments={})) is True
-    assert policy.requires_approval(ToolCall(name="tasks_delegate", arguments={})) is True
-    assert policy.requires_approval(ToolCall(name="tasks_cancel", arguments={"task_id": 1})) is False
-    for name in ("tasks_list", "jobs_list", "jobs_get"):
+    assert policy.requires_approval(ToolCall(name="create_task", arguments={})) is True
+    assert policy.requires_approval(ToolCall(name="delegate_task", arguments={})) is True
+    assert policy.requires_approval(ToolCall(name="cancel_task", arguments={"task_id": 1})) is False
+    for name in ("list_tasks", "list_jobs", "get_job"):
         assert policy.requires_approval(ToolCall(name=name, arguments={})) is False, name
 
 
@@ -96,37 +98,37 @@ def test_validators_are_split_per_verb(tmp_path, monkeypatch):
     monkeypatch.delenv("QUIMERA_CURRENT_JOB_ID", raising=False)
     validator = TaskToolsValidator(ToolRuntimeConfig(workspace=Workspace(tmp_path)))
 
-    with pytest.raises(ToolPolicyError, match="tasks_create requer 'description'"):
-        validator.validate(ToolCall(name="tasks_create", arguments={"task_id": 3}))
-    with pytest.raises(ToolPolicyError, match="tasks_cancel requer 'task_id' inteiro"):
-        validator.validate(ToolCall(name="tasks_cancel", arguments={"description": "x"}))
-    with pytest.raises(ToolPolicyError, match="tasks_cancel requer 'task_id' inteiro"):
-        validator.validate(ToolCall(name="tasks_cancel", arguments={"task_id": True}))
-    with pytest.raises(ToolPolicyError, match="tasks_list sem filtro lista o job atual"):
-        validator.validate(ToolCall(name="tasks_list", arguments={}))
+    with pytest.raises(ToolPolicyError, match="create_task requer 'description'"):
+        validator.validate(ToolCall(name="create_task", arguments={"task_id": 3}))
+    with pytest.raises(ToolPolicyError, match="cancel_task requer 'task_id' inteiro"):
+        validator.validate(ToolCall(name="cancel_task", arguments={"description": "x"}))
+    with pytest.raises(ToolPolicyError, match="cancel_task requer 'task_id' inteiro"):
+        validator.validate(ToolCall(name="cancel_task", arguments={"task_id": True}))
+    with pytest.raises(ToolPolicyError, match="list_tasks sem filtro lista o job atual"):
+        validator.validate(ToolCall(name="list_tasks", arguments={}))
     monkeypatch.setenv("QUIMERA_CURRENT_JOB_ID", "366")
-    validator.validate(ToolCall(name="tasks_list", arguments={}))
+    validator.validate(ToolCall(name="list_tasks", arguments={}))
     monkeypatch.delenv("QUIMERA_CURRENT_JOB_ID")
 
-    validator.validate(ToolCall(name="tasks_create", arguments={"description": "rodar testes"}))
-    validator.validate(ToolCall(name="tasks_cancel", arguments={"task_id": 3}))
-    validator.validate(ToolCall(name="tasks_list", arguments={"id": 3}))
-    validator.validate(ToolCall(name="jobs_list", arguments={}))
-    validator.validate(ToolCall(name="jobs_get", arguments={}))
+    validator.validate(ToolCall(name="create_task", arguments={"description": "rodar testes"}))
+    validator.validate(ToolCall(name="cancel_task", arguments={"task_id": 3}))
+    validator.validate(ToolCall(name="list_tasks", arguments={"id": 3}))
+    validator.validate(ToolCall(name="list_jobs", arguments={}))
+    validator.validate(ToolCall(name="get_job", arguments={}))
 
 
 def test_cancel_reaches_the_handler_through_the_executor(executor):
-    """``tasks_cancel`` é roteada pelo registry e responde com erro limpo sem delegação ativa."""
-    result = executor.execute(ToolCall(name="tasks_cancel", arguments={"task_id": 424242}))
+    """``cancel_task`` é roteada pelo registry e responde com erro limpo sem delegação ativa."""
+    result = executor.execute(ToolCall(name="cancel_task", arguments={"task_id": 424242}))
 
     assert result.ok is False
     assert "não é uma delegação em execução" in str(result.error)
 
 
 def test_debate_mode_blocks_every_mutating_task_verb():
-    for name in ("tasks_create", "tasks_delegate", "tasks_cancel"):
+    for name in ("create_task", "delegate_task", "cancel_task"):
         assert name in DEBATE_MODE.blocked_tools, name
-    for name in ("tasks_list", "jobs_list", "jobs_get"):
+    for name in ("list_tasks", "list_jobs", "get_job"):
         assert name not in DEBATE_MODE.blocked_tools, name
 
 
@@ -135,13 +137,17 @@ def test_catalog_descriptions_point_to_the_new_names():
     descriptions = {
         schema["function"]["name"]: schema["function"]["description"] for schema in TOOL_SCHEMAS
     }
-    assert "tasks_delegate" in descriptions["tasks_create"]
-    assert "tasks_list" in descriptions["tasks_create"]
-    assert "tasks_create" in descriptions["tasks_delegate"]
-    assert "tasks_list" in descriptions["tasks_delegate"]
-    assert "tasks_cancel" in descriptions["tasks_delegate"]
+    assert "delegate_task" in descriptions["create_task"]
+    assert "list_tasks" in descriptions["create_task"]
+    assert "create_task" in descriptions["delegate_task"]
+    assert "list_tasks" in descriptions["delegate_task"]
+    assert "cancel_task" in descriptions["delegate_task"]
+    legacy_names = (
+        "tasks_create", "tasks_delegate", "tasks_list", "tasks_cancel",
+        "jobs_list", "jobs_get",
+    )
     for name, text in descriptions.items():
-        for legacy in ("list_tasks", "list_jobs", "get_job"):
+        for legacy in legacy_names:
             assert legacy not in text, (name, legacy)
 
 
@@ -157,7 +163,8 @@ _DOCS_WITH_TOOL_NAMES = (
     "docs/desenvolvimento/testes.md",
 )
 _LEGACY_IN_PROSE = re.compile(
-    r"`(tasks|list_tasks|delegate|list_jobs|get_job)`|\"name\": \"(tasks|list_tasks|delegate|list_jobs|get_job)\""
+    r"`(tasks_create|tasks_delegate|tasks_list|tasks_cancel|jobs_list|jobs_get|tasks|delegate)`"
+    r"|\"name\": \"(tasks_create|tasks_delegate|tasks_list|tasks_cancel|jobs_list|jobs_get)\""
 )
 
 
@@ -165,17 +172,20 @@ def test_prose_surfaces_do_not_cite_legacy_tool_names():
     """Catálogo, prompts e docs não citam os nomes antigos (o CHANGELOG é histórico e fica fora)."""
     root = Path(__file__).resolve().parents[1]
     for schema in TOOL_SCHEMAS:
-        text = json_text = str(schema["function"])
-        assert not re.search(r"(?<![\w])(list_tasks|list_jobs|get_job)(?![\w])", json_text), schema["function"]["name"]
-        assert "'tasks'" not in text and "'delegate'" not in text, schema["function"]["name"]
+        json_text = str(schema["function"])
+        assert not re.search(
+            r"(?<![\w])(tasks_create|tasks_delegate|tasks_list|tasks_cancel|jobs_list|jobs_get)(?![\w])",
+            json_text,
+        ), schema["function"]["name"]
+        assert "'tasks'" not in json_text and "'delegate'" not in json_text, schema["function"]["name"]
     for relative in _DOCS_WITH_TOOL_NAMES:
         text = (root / relative).read_text(encoding="utf-8")
         hits = [m.group(0) for m in _LEGACY_IN_PROSE.finditer(text)]
         assert not hits, (relative, hits)
 
 
-def test_tasks_list_without_filters_defaults_to_current_job(tmp_path, monkeypatch):
-    """Sem filtro, ``tasks_list`` lista o job atual; fora de um job, recusa com dica (live test 2026-10-12)."""
+def test_list_tasks_without_filters_defaults_to_current_job(tmp_path, monkeypatch):
+    """Sem filtro, ``list_tasks`` lista o job atual; fora de um job, recusa com dica (live test 2026-10-12)."""
     tools = TaskTools(ToolRuntimeConfig(workspace=Workspace(tmp_path)))
     seen: dict[str, dict] = {}
 
@@ -186,17 +196,17 @@ def test_tasks_list_without_filters_defaults_to_current_job(tmp_path, monkeypatc
     monkeypatch.setattr(tasks_tools, "_list_tasks", fake_list_tasks)
     monkeypatch.setenv("QUIMERA_CURRENT_JOB_ID", "366")
 
-    result = tools.tasks_list(ToolCall(name="tasks_list", arguments={}))
+    result = tools.list_tasks(ToolCall(name="list_tasks", arguments={}))
 
     assert result.ok is True
     assert seen["filt"] == {"job_id": 366}
 
-    result = tools.tasks_list(ToolCall(name="tasks_list", arguments={"status": "completed"}))
+    result = tools.list_tasks(ToolCall(name="list_tasks", arguments={"status": "completed"}))
     assert seen["filt"] == {"status": "completed"}, "filtro explícito não ganha job_id implícito"
 
     monkeypatch.delenv("QUIMERA_CURRENT_JOB_ID")
     seen.clear()
-    result = tools.tasks_list(ToolCall(name="tasks_list", arguments={}))
+    result = tools.list_tasks(ToolCall(name="list_tasks", arguments={}))
 
     assert result.ok is False
     assert "nenhum job atual está definido" in result.error
@@ -211,24 +221,24 @@ def _page(result):
     return payload
 
 
-def test_jobs_list_paginates_newest_first_with_limit_and_offset(tmp_path, monkeypatch):
-    """``jobs_list`` pagina por ``limit``/``offset`` do mais recente ao mais antigo (pedido de ALEX, 2026-10-12)."""
+def test_list_jobs_paginates_newest_first_with_limit_and_offset(tmp_path, monkeypatch):
+    """``list_jobs`` pagina por ``limit``/``offset`` do mais recente ao mais antigo (pedido de ALEX, 2026-10-12)."""
     job_tools = JobTools(ToolRuntimeConfig(workspace=Workspace(tmp_path)))
     rows = [{"id": i} for i in range(1, 31)]  # repositório: updated_at ASC
     monkeypatch.setattr(tasks_tools, "_list_jobs", lambda filt, db_path=None: list(rows))
 
-    first = _page(job_tools.jobs_list(ToolCall(name="jobs_list", arguments={})))
+    first = _page(job_tools.list_jobs(ToolCall(name="list_jobs", arguments={})))
     assert [job["id"] for job in first["items"]] == list(range(30, 10, -1))
     assert (first["total"], first["offset"], first["limit"], first["next_offset"]) == (30, 0, 20, 20)
 
-    second = _page(job_tools.jobs_list(ToolCall(name="jobs_list", arguments={"offset": first["next_offset"]})))
+    second = _page(job_tools.list_jobs(ToolCall(name="list_jobs", arguments={"offset": first["next_offset"]})))
     assert [job["id"] for job in second["items"]] == list(range(10, 0, -1))
     assert second["next_offset"] is None
 
-    full = _page(job_tools.jobs_list(ToolCall(name="jobs_list", arguments={"limit": 50})))
+    full = _page(job_tools.list_jobs(ToolCall(name="list_jobs", arguments={"limit": 50})))
     assert len(full["items"]) == 30 and full["next_offset"] is None
 
-    single = _page(job_tools.jobs_list(ToolCall(name="jobs_list", arguments={"limit": 1, "offset": 3})))
+    single = _page(job_tools.list_jobs(ToolCall(name="list_jobs", arguments={"limit": 1, "offset": 3})))
     assert [job["id"] for job in single["items"]] == [27]
     assert single["next_offset"] == 4
 
@@ -242,7 +252,7 @@ def test_list_pages_chain_without_gaps_and_truncated_mirrors_next_offset(tmp_pat
     seen: list[int] = []
     offset, pages = 0, 0
     while offset is not None:
-        result = job_tools.jobs_list(ToolCall(name="jobs_list", arguments={"limit": 3, "offset": offset}))
+        result = job_tools.list_jobs(ToolCall(name="list_jobs", arguments={"limit": 3, "offset": offset}))
         page = _page(result)
         assert result.truncated is (page["next_offset"] is not None)
         assert result.data == {k: page[k] for k in ("total", "offset", "limit", "next_offset")}
@@ -253,14 +263,14 @@ def test_list_pages_chain_without_gaps_and_truncated_mirrors_next_offset(tmp_pat
     assert seen == [7, 6, 5, 4, 3, 2, 1]
     assert pages == 3
 
-    beyond = job_tools.jobs_list(ToolCall(name="jobs_list", arguments={"offset": 99}))
+    beyond = job_tools.list_jobs(ToolCall(name="list_jobs", arguments={"offset": 99}))
     page = _page(beyond)
     assert page["items"] == [] and page["total"] == 7 and page["next_offset"] is None
     assert beyond.truncated is False
 
 
-def test_tasks_list_paginates_newest_first_and_enriches_only_the_page(tmp_path, monkeypatch):
-    """``tasks_list`` usa a mesma mecânica e só anexa ``live`` às tasks da página devolvida."""
+def test_list_tasks_paginates_newest_first_and_enriches_only_the_page(tmp_path, monkeypatch):
+    """``list_tasks`` usa a mesma mecânica e só anexa ``live`` às tasks da página devolvida."""
     tools = TaskTools(ToolRuntimeConfig(workspace=Workspace(tmp_path)))
     rows = [{"id": i, "status": "completed", "origin": "delegate", "body": ""} for i in range(1, 26)]
     monkeypatch.setattr(tasks_tools, "_list_tasks", lambda filt, db_path=None: list(rows))
@@ -272,12 +282,12 @@ def test_tasks_list_paginates_newest_first_and_enriches_only_the_page(tmp_path, 
 
     monkeypatch.setattr(tools, "_attach_live_delegation", attach)
 
-    first = _page(tools.tasks_list(ToolCall(name="tasks_list", arguments={"job_id": 3, "limit": 10})))
+    first = _page(tools.list_tasks(ToolCall(name="list_tasks", arguments={"job_id": 3, "limit": 10})))
     assert [task["id"] for task in first["items"]] == list(range(25, 15, -1))
     assert first["next_offset"] == 10 and first["total"] == 25
     assert enriched == list(range(25, 15, -1)), "live só é consultado para a página devolvida"
 
-    last = _page(tools.tasks_list(ToolCall(name="tasks_list", arguments={"job_id": 3, "limit": 10, "offset": 20})))
+    last = _page(tools.list_tasks(ToolCall(name="list_tasks", arguments={"job_id": 3, "limit": 10, "offset": 20})))
     assert [task["id"] for task in last["items"]] == [5, 4, 3, 2, 1]
     assert last["next_offset"] is None
 
@@ -288,7 +298,7 @@ def test_page_metadata_precedes_items_and_survives_content_truncation(tmp_path, 
     rows = [{"id": i, "description": "x" * 4_000} for i in range(1, 31)]
     monkeypatch.setattr(tasks_tools, "_list_jobs", lambda filt, db_path=None: list(rows))
 
-    result = job_tools.jobs_list(ToolCall(name="jobs_list", arguments={"limit": 10}))
+    result = job_tools.list_jobs(ToolCall(name="list_jobs", arguments={"limit": 10}))
 
     assert result.content.startswith('{"total": 30, "offset": 0, "limit": 10, "next_offset": 10, "items": [')
     clipped = result.to_prompt_payload(2_000)
@@ -301,7 +311,7 @@ def test_page_bounds_report_non_integer_arguments_clearly(tmp_path, monkeypatch)
     job_tools = JobTools(ToolRuntimeConfig(workspace=Workspace(tmp_path)))
     monkeypatch.setattr(tasks_tools, "_list_jobs", lambda filt, db_path=None: [])
 
-    result = job_tools.jobs_list(ToolCall(name="jobs_list", arguments={"offset": "abc"}))
+    result = job_tools.list_jobs(ToolCall(name="list_jobs", arguments={"offset": "abc"}))
 
     assert result.ok is False
     assert result.error == "'offset' deve ser inteiro, recebido 'abc'"
@@ -314,8 +324,8 @@ def test_list_limit_is_clamped_by_runtime_ceiling(tmp_path, monkeypatch):
     monkeypatch.setattr(tasks_tools, "_list_jobs", lambda filt, db_path=None: list(rows))
     monkeypatch.setattr(tasks_tools, "_list_tasks", lambda filt, db_path=None: list(rows))
 
-    jobs = _page(JobTools(config).jobs_list(ToolCall(name="jobs_list", arguments={"limit": 500})))
-    tasks = _page(TaskTools(config).tasks_list(ToolCall(name="tasks_list", arguments={"job_id": 1, "limit": 0, "offset": -4})))
+    jobs = _page(JobTools(config).list_jobs(ToolCall(name="list_jobs", arguments={"limit": 500})))
+    tasks = _page(TaskTools(config).list_tasks(ToolCall(name="list_tasks", arguments={"job_id": 1, "limit": 0, "offset": -4})))
 
     assert (len(jobs["items"]), jobs["limit"], jobs["next_offset"]) == (5, 5, 5), "acima do teto cai no teto"
     assert (len(tasks["items"]), tasks["limit"], tasks["offset"]) == (1, 1, 0), "abaixo do piso cai em 1/0"
@@ -325,7 +335,7 @@ def test_list_validators_reject_bad_limit_and_offset(tmp_path, monkeypatch):
     """``limit`` inteiro >= 1 e ``offset`` inteiro >= 0 nas duas tools; ausentes são aceitos."""
     monkeypatch.setenv("QUIMERA_CURRENT_JOB_ID", "1")
     validator = TaskToolsValidator(ToolRuntimeConfig(workspace=Workspace(tmp_path)))
-    for tool in ("jobs_list", "tasks_list"):
+    for tool in ("list_jobs", "list_tasks"):
         for bad in (0, -1, True, "5", 2.5):
             with pytest.raises(ToolPolicyError, match=f"{tool} requer 'limit' inteiro positivo"):
                 validator.validate(ToolCall(name=tool, arguments={"limit": bad}))
@@ -339,7 +349,7 @@ def test_list_validators_reject_bad_limit_and_offset(tmp_path, monkeypatch):
 def test_list_schemas_publish_pagination_contract():
     """Catálogo expõe ``limit``/``offset`` e descreve o envelope nas duas listagens."""
     by_name = {schema["function"]["name"]: schema["function"] for schema in TOOL_SCHEMAS}
-    for tool in ("tasks_list", "jobs_list"):
+    for tool in ("list_tasks", "list_jobs"):
         params = by_name[tool]["parameters"]["properties"]
         assert (params["limit"]["type"], params["limit"]["minimum"]) == ("integer", 1)
         assert (params["offset"]["type"], params["offset"]["minimum"]) == ("integer", 0)

@@ -38,8 +38,8 @@ class TestInputBrokerCancelledRequests:
         cancelled.set()
         start = time.monotonic()
         result = broker.request_approval(
-            "tasks_delegate",
-            "tasks_delegate(alvo)",
+            "delegate_task",
+            "delegate_task(alvo)",
             source="agente-x",
             timeout=30.0,
             cancel_event=cancelled,
@@ -56,8 +56,8 @@ class TestInputBrokerCancelledRequests:
         def _request() -> None:
             results.append(
                 broker.request_approval(
-                    "tasks_delegate",
-                    "tasks_delegate(alvo)",
+                    "delegate_task",
+                    "delegate_task(alvo)",
                     source="agente-x",
                     timeout=30.0,
                     cancel_event=cancel_event,
@@ -118,7 +118,7 @@ class TestConsoleApprovalCancelledRun:
         manager = ApprovalManager(
             None, input_broker=fake_broker, cancel_event=cancelled
         )
-        result = manager.approve(tool_name="tasks_delegate", summary="tasks_delegate(alvo)")
+        result = manager.approve(tool_name="delegate_task", summary="delegate_task(alvo)")
         assert result is False
         fake_broker.request_approval.assert_not_called()
 
@@ -129,7 +129,7 @@ class TestConsoleApprovalCancelledRun:
         cancel_event = threading.Event()
         previous = manager.bind_cancel_event(cancel_event)
         try:
-            result = manager.approve(tool_name="tasks_delegate", summary="tasks_delegate(alvo)")
+            result = manager.approve(tool_name="delegate_task", summary="delegate_task(alvo)")
         finally:
             manager.bind_cancel_event(previous)
         assert result is True

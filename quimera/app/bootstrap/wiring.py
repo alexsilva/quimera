@@ -571,7 +571,7 @@ class AppAssembler:
         previous_current_job_id_env = os.environ.get("QUIMERA_CURRENT_JOB_ID")
         os.environ["QUIMERA_CURRENT_JOB_ID"] = str(current_job_id)
 
-        tui_screenshot_available = bool(
+        capture_tui_screenshot_available = bool(
             opts.debug and _renderer_supports_screenshot(opts.renderer_override)
         )
         prompt_session_state = {
@@ -585,10 +585,10 @@ class AppAssembler:
             "os_info": f"{platform_info.system()} {platform_info.release()}",
             "render_debug_active": opts.debug,
             "render_log_path": str(plat.render_log_path) if opts.debug else "",
-            "tui_screenshot_available": tui_screenshot_available,
+            "capture_tui_screenshot_available": capture_tui_screenshot_available,
             "render_screenshots_dir": (
                 str(plat.session_paths.render_screenshots_dir)
-                if tui_screenshot_available
+                if capture_tui_screenshot_available
                 else ""
             ),
             "metrics_path": str(plat.metrics_file) if plat.metrics_file else "",
@@ -964,7 +964,7 @@ class AppAssembler:
         tasks.tool_executor.set_background_delegate_fn(background_delegate_fn)
         tasks.tool_executor.set_task_create_fn(tasks.task_services.create_agent_task)
         tasks.tool_executor.set_workflow_service(tasks.task_services.workflow_service)
-        # tasks_list enxerga o thinking ao vivo de delegações em execução via
+        # list_tasks enxerga o thinking ao vivo de delegações em execução via
         # o registry de runs em memória, correlacionado pelo delegation_id
         # persistido no body da task.
         tasks.tool_executor.set_delegation_run_lookup(
@@ -974,7 +974,7 @@ class AppAssembler:
         # que possuem cancel_event próprio.
         rt.agent_client.add_cancel_listener(tasks.task_services.cancel_background_work)
         rt.agent_client.add_cancel_listener(tasks.debate_service.cancel_active)
-        # Disponíveis, não membros: `list_agents` e a validação de `tasks_delegate`
+        # Disponíveis, não membros: `list_agents` e a validação de `delegate_task`
         # não devem oferecer um agente suspenso como alvo.
         tasks.tool_executor.set_active_agents_provider(plat.agent_pool.available_agents)
         tasks.tool_executor.set_agent_stats_provider(
@@ -989,10 +989,10 @@ class AppAssembler:
         tasks.tool_executor.set_agent_cleanup_callback(app._cleanup_sub_agent_stream)
         tasks.tool_executor.set_ask_user_fn(ui.input_broker.request_ask_user)
         tasks.tool_executor.set_update_state_fn(rt.protocol.apply_state_update)
-        # tui_screenshot só existe com --debug e um renderer que captura a
+        # capture_tui_screenshot só existe com --debug e um renderer que captura a
         # tela (Textual); sem o provider a tool fica fora do catálogo.
         if rt.debug_prompt_metrics and _renderer_supports_screenshot(ui.renderer):
-            tasks.tool_executor.set_tui_screenshot_provider(
+            tasks.tool_executor.set_capture_tui_screenshot_provider(
                 TuiScreenshotProvider(
                     capture=ui.renderer.capture_screenshot,
                     output_dir=plat.session_paths.render_screenshots_dir,

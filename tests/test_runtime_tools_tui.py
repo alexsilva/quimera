@@ -1,4 +1,4 @@
-"""Tool ``tui_screenshot``: gate por provider, saída em texto e SVG em disco."""
+"""Tool ``capture_tui_screenshot``: gate por provider, saída em texto e SVG em disco."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -50,15 +50,15 @@ def _published(executor: ToolExecutor) -> set[str]:
 
 
 def test_tool_names_are_registered_and_prefixed():
-    assert _TUI_TOOL_NAMES == ["tui_screenshot"]
+    assert _TUI_TOOL_NAMES == ["capture_tui_screenshot"]
 
 
 def test_without_provider_tool_is_unavailable_and_hidden_from_catalog(tmp_path):
     executor = _executor(tmp_path)
 
-    assert executor.is_tui_screenshot_available() is False
-    assert "tui_screenshot" not in _published(executor)
-    result = executor.execute(ToolCall(name="tui_screenshot", arguments={}))
+    assert executor.is_capture_tui_screenshot_available() is False
+    assert "capture_tui_screenshot" not in _published(executor)
+    result = executor.execute(ToolCall(name="capture_tui_screenshot", arguments={}))
     assert result.ok is False
     assert "--debug" in str(result.error)
 
@@ -66,14 +66,14 @@ def test_without_provider_tool_is_unavailable_and_hidden_from_catalog(tmp_path):
 def test_with_provider_tool_is_published_and_returns_screen_text(tmp_path):
     executor = _executor(tmp_path)
     events: list[tuple[str, dict]] = []
-    executor.set_tui_screenshot_provider(
+    executor.set_capture_tui_screenshot_provider(
         _provider(tmp_path, log_event=lambda event, **payload: events.append((event, payload)))
     )
 
-    assert executor.is_tui_screenshot_available() is True
-    assert "tui_screenshot" in _published(executor)
+    assert executor.is_capture_tui_screenshot_available() is True
+    assert "capture_tui_screenshot" in _published(executor)
 
-    result = executor.execute(ToolCall(name="tui_screenshot", arguments={}))
+    result = executor.execute(ToolCall(name="capture_tui_screenshot", arguments={}))
 
     assert result.ok is True, result.error
     header, ruler, *lines = result.content.split("\n")
@@ -89,7 +89,7 @@ def test_with_provider_tool_is_published_and_returns_screen_text(tmp_path):
     assert result.data["feed"]["slots"] == 3
     assert events == [
         (
-            "tui_screenshot",
+            "capture_tui_screenshot",
             {
                 "path": str(svg_path),
                 "width": 80,
@@ -112,16 +112,16 @@ def test_filename_and_title_are_forwarded(tmp_path):
         titles.append(title)
         return _shot()
 
-    executor.set_tui_screenshot_provider(_provider(tmp_path, capture=capture))
+    executor.set_capture_tui_screenshot_provider(_provider(tmp_path, capture=capture))
 
     result = executor.execute(
-        ToolCall(name="tui_screenshot", arguments={"filename": "depois-do-clear", "title": "Após /clear"})
+        ToolCall(name="capture_tui_screenshot", arguments={"filename": "depois-do-clear", "title": "Após /clear"})
     )
 
     assert result.ok is True, result.error
     assert Path(result.data["path"]).name == "depois-do-clear.svg"
     assert titles == ["Após /clear"]
-    again = executor.execute(ToolCall(name="tui_screenshot", arguments={"filename": "x.SVG"}))
+    again = executor.execute(ToolCall(name="capture_tui_screenshot", arguments={"filename": "x.SVG"}))
     assert Path(again.data["path"]).name == "x.SVG"
 
 
@@ -140,14 +140,14 @@ def test_validator_rejects_paths_and_oversized_titles(tmp_path, arguments):
     validator = TuiToolsValidator(ToolRuntimeConfig(workspace=Workspace(tmp_path)))
 
     with pytest.raises(ToolPolicyError):
-        validator.validate(ToolCall(name="tui_screenshot", arguments=arguments))
+        validator.validate(ToolCall(name="capture_tui_screenshot", arguments=arguments))
 
 
 def test_validator_accepts_plain_names_and_empty_values(tmp_path):
     validator = TuiToolsValidator(ToolRuntimeConfig(workspace=Workspace(tmp_path)))
 
     for arguments in ({}, {"filename": ""}, {"filename": "tela_1.svg"}, {"title": ""}):
-        validator.validate(ToolCall(name="tui_screenshot", arguments=arguments))
+        validator.validate(ToolCall(name="capture_tui_screenshot", arguments=arguments))
 
 
 def test_capture_failure_is_reported_not_raised(tmp_path):
@@ -156,9 +156,9 @@ def test_capture_failure_is_reported_not_raised(tmp_path):
     def capture(title=None):
         raise RuntimeError("A interface Textual não está ativa.")
 
-    executor.set_tui_screenshot_provider(_provider(tmp_path, capture=capture))
+    executor.set_capture_tui_screenshot_provider(_provider(tmp_path, capture=capture))
 
-    result = executor.execute(ToolCall(name="tui_screenshot", arguments={}))
+    result = executor.execute(ToolCall(name="capture_tui_screenshot", arguments={}))
 
     assert result.ok is False
     assert "A interface Textual não está ativa." in str(result.error)
@@ -172,7 +172,7 @@ def test_audit_failure_does_not_break_the_tool(tmp_path):
     tools = TuiTools(ToolRuntimeConfig(workspace=Workspace(tmp_path)))
     tools.set_screenshot_provider(_provider(tmp_path, log_event=log_event))
 
-    result = tools.tui_screenshot(ToolCall(name="tui_screenshot", arguments={}))
+    result = tools.capture_tui_screenshot(ToolCall(name="capture_tui_screenshot", arguments={}))
 
     assert result.ok is True
 
@@ -180,18 +180,18 @@ def test_audit_failure_does_not_break_the_tool(tmp_path):
 def test_provider_survives_fork_and_delegation_wiring(tmp_path):
     """Forks do executor e executores de delegação enxergam a mesma captura."""
     executor = _executor(tmp_path)
-    executor.set_tui_screenshot_provider(_provider(tmp_path))
+    executor.set_capture_tui_screenshot_provider(_provider(tmp_path))
 
     forked = executor.fork_for_concurrent_run()
-    assert forked.is_tui_screenshot_available() is True
+    assert forked.is_capture_tui_screenshot_available() is True
 
     delegated = _executor(tmp_path)
     executor._wiring.apply_delegation_to(delegated)
-    assert delegated.is_tui_screenshot_available() is True
+    assert delegated.is_capture_tui_screenshot_available() is True
 
-    executor.set_tui_screenshot_provider(None)
-    assert executor.is_tui_screenshot_available() is False
-    assert "tui_screenshot" not in _published(executor)
+    executor.set_capture_tui_screenshot_provider(None)
+    assert executor.is_capture_tui_screenshot_available() is False
+    assert "capture_tui_screenshot" not in _published(executor)
 
 
 def test_default_filename_never_overwrites_a_previous_capture(tmp_path, monkeypatch):
@@ -199,11 +199,11 @@ def test_default_filename_never_overwrites_a_previous_capture(tmp_path, monkeypa
 
     monkeypatch.setattr(tui_module, "_default_filename", lambda session_id: f"{session_id}-fixo.svg")
     executor = _executor(tmp_path)
-    executor.set_tui_screenshot_provider(_provider(tmp_path))
+    executor.set_capture_tui_screenshot_provider(_provider(tmp_path))
 
-    first = executor.execute(ToolCall(name="tui_screenshot", arguments={}))
-    second = executor.execute(ToolCall(name="tui_screenshot", arguments={}))
-    third = executor.execute(ToolCall(name="tui_screenshot", arguments={}))
+    first = executor.execute(ToolCall(name="capture_tui_screenshot", arguments={}))
+    second = executor.execute(ToolCall(name="capture_tui_screenshot", arguments={}))
+    third = executor.execute(ToolCall(name="capture_tui_screenshot", arguments={}))
 
     assert [Path(r.data["path"]).name for r in (first, second, third)] == [
         "sessao-x-fixo.svg",
@@ -211,7 +211,7 @@ def test_default_filename_never_overwrites_a_previous_capture(tmp_path, monkeypa
         "sessao-x-fixo-2.svg",
     ]
     # Nome explícito sobrescreve, como pedido.
-    named = executor.execute(ToolCall(name="tui_screenshot", arguments={"filename": "sessao-x-fixo"}))
+    named = executor.execute(ToolCall(name="capture_tui_screenshot", arguments={"filename": "sessao-x-fixo"}))
     assert Path(named.data["path"]).name == "sessao-x-fixo.svg"
 
 
@@ -220,9 +220,9 @@ def test_svg_write_failure_is_reported(tmp_path):
     blocker.parent.mkdir(parents=True)
     blocker.write_text("não sou um diretório", encoding="utf-8")
     executor = _executor(tmp_path)
-    executor.set_tui_screenshot_provider(_provider(tmp_path))
+    executor.set_capture_tui_screenshot_provider(_provider(tmp_path))
 
-    result = executor.execute(ToolCall(name="tui_screenshot", arguments={"filename": "x"}))
+    result = executor.execute(ToolCall(name="capture_tui_screenshot", arguments={"filename": "x"}))
 
     assert result.ok is False
     assert "Falha ao salvar o SVG" in str(result.error)

@@ -24,9 +24,9 @@ Sua resposta é devolvida ao agente solicitante como resultado desta delegação
 <debug_state title="Debug de render ativo">
 - Auditoria de renderização ativa nesta sessão.
 - Eventos estruturados: {render_log_path}
-<!-- IF:tui_screenshot_available -->
-- Interface Textual ativa: a tool `tui_screenshot` devolve a tela atual em texto com a geometria do feed e salva o SVG em {render_screenshots_dir}.
-<!-- ENDIF:tui_screenshot_available -->
+<!-- IF:capture_tui_screenshot_available -->
+- Interface Textual ativa: a tool `capture_tui_screenshot` devolve a tela atual em texto com a geometria do feed e salva o SVG em {render_screenshots_dir}.
+<!-- ENDIF:capture_tui_screenshot_available -->
 - Métricas da sessão: {metrics_path}
 - Se o pedido delegado envolver bug visual, use esses arquivos como evidência.
 </debug_state>

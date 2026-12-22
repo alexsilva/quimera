@@ -146,7 +146,7 @@ class _FakeClock:
         self.now += seconds
 
 
-def test_host_processes_filters_same_user_sorts_and_redacts_secrets(tmp_path: Path):
+def test_list_host_processes_filters_same_user_sorts_and_redacts_secrets(tmp_path: Path):
     proc_root = tmp_path / "proc"
     proc_root.mkdir()
     _write_process(
@@ -160,7 +160,7 @@ def test_host_processes_filters_same_user_sorts_and_redacts_secrets(tmp_path: Pa
     _write_process(proc_root, 12, uid=2000, rss_kb=900, name="foreign")
 
     tools = HostTools(ToolRuntimeConfig(workspace=Workspace(tmp_path)), proc_root=proc_root, owner_uid=1000)
-    result = tools.host_processes(ToolCall("host_processes", {"sort": "rss"}))
+    result = tools.list_host_processes(ToolCall("list_host_processes", {"sort": "rss"}))
 
     assert result.ok is True
     assert [item["pid"] for item in result.data["processes"]] == [11, 10]
@@ -169,7 +169,7 @@ def test_host_processes_filters_same_user_sorts_and_redacts_secrets(tmp_path: Pa
     assert result.data["same_user_only"] is True
 
 
-def test_host_process_inspect_counts_inotify_watches_and_fds(tmp_path: Path):
+def test_inspect_host_process_counts_inotify_watches_and_fds(tmp_path: Path):
     proc_root = tmp_path / "proc"
     proc_root.mkdir()
     root = _write_process(proc_root, 22, uid=1000)
@@ -185,7 +185,7 @@ def test_host_process_inspect_counts_inotify_watches_and_fds(tmp_path: Path):
     os.symlink("pipe:[456]", root / "fd" / "9")
 
     tools = HostTools(ToolRuntimeConfig(workspace=Workspace(tmp_path)), proc_root=proc_root, owner_uid=1000)
-    result = tools.host_process_inspect(ToolCall("host_process_inspect", {"pid": 22}))
+    result = tools.inspect_host_process(ToolCall("inspect_host_process", {"pid": 22}))
 
     assert result.ok is True
     assert result.data["fds"]["total"] == 3
@@ -195,19 +195,19 @@ def test_host_process_inspect_counts_inotify_watches_and_fds(tmp_path: Path):
     assert result.data["fds"]["pipes"] == 1
 
 
-def test_host_process_inspect_rejects_other_users(tmp_path: Path):
+def test_inspect_host_process_rejects_other_users(tmp_path: Path):
     proc_root = tmp_path / "proc"
     proc_root.mkdir()
     _write_process(proc_root, 33, uid=2000)
 
     tools = HostTools(ToolRuntimeConfig(workspace=Workspace(tmp_path)), proc_root=proc_root, owner_uid=1000)
-    result = tools.host_process_inspect(ToolCall("host_process_inspect", {"pid": 33}))
+    result = tools.inspect_host_process(ToolCall("inspect_host_process", {"pid": 33}))
 
     assert result.ok is False
     assert "não pertence ao usuário atual" in str(result.error)
 
 
-def test_host_process_sample_reports_deltas_slopes_cpu_and_inotify(tmp_path: Path):
+def test_sample_host_process_reports_deltas_slopes_cpu_and_inotify(tmp_path: Path):
     proc_root = tmp_path / "proc"
     proc_root.mkdir()
     root = _write_process(
@@ -260,9 +260,9 @@ def test_host_process_sample_reports_deltas_slopes_cpu_and_inotify(tmp_path: Pat
         return original_reader(*args, elapsed_seconds=elapsed_seconds, **kwargs)
 
     tools._read_process_sample = dynamic_reader
-    result = tools.host_process_sample(
+    result = tools.sample_host_process(
         ToolCall(
-            "host_process_sample",
+            "sample_host_process",
             {"pid": 44, "duration_seconds": 1.0, "interval_ms": 500},
         )
     )
@@ -285,7 +285,7 @@ def test_host_process_sample_reports_deltas_slopes_cpu_and_inotify(tmp_path: Pat
     assert "rss_kb first=100 last=350 delta=250" in result.content
 
 
-def test_host_process_sample_cancels_cooperatively_between_samples(tmp_path: Path):
+def test_sample_host_process_cancels_cooperatively_between_samples(tmp_path: Path):
     proc_root = tmp_path / "proc"
     proc_root.mkdir()
     _write_process(proc_root, 45, uid=1000)
@@ -300,9 +300,9 @@ def test_host_process_sample_cancels_cooperatively_between_samples(tmp_path: Pat
     )
     tools._set_cancel_checker(lambda: clock.now >= 0.3)
 
-    result = tools.host_process_sample(
+    result = tools.sample_host_process(
         ToolCall(
-            "host_process_sample",
+            "sample_host_process",
             {"pid": 45, "duration_seconds": 2.0, "interval_ms": 500},
         )
     )
@@ -313,7 +313,7 @@ def test_host_process_sample_cancels_cooperatively_between_samples(tmp_path: Pat
     assert result.data["target_sample_count"] == 5
 
 
-def test_host_process_sample_includes_final_partial_interval(tmp_path: Path):
+def test_sample_host_process_includes_final_partial_interval(tmp_path: Path):
     proc_root = tmp_path / "proc"
     proc_root.mkdir()
     _write_process(proc_root, 47, uid=1000)
@@ -326,9 +326,9 @@ def test_host_process_sample_includes_final_partial_interval(tmp_path: Path):
         sleep_fn=clock.sleep,
     )
 
-    result = tools.host_process_sample(
+    result = tools.sample_host_process(
         ToolCall(
-            "host_process_sample",
+            "sample_host_process",
             {"pid": 47, "duration_seconds": 1.0, "interval_ms": 600},
         )
     )
@@ -344,7 +344,7 @@ def test_host_process_sample_includes_final_partial_interval(tmp_path: Path):
     ]
 
 
-def test_host_process_sample_detects_pid_reuse(tmp_path: Path):
+def test_sample_host_process_detects_pid_reuse(tmp_path: Path):
     proc_root = tmp_path / "proc"
     proc_root.mkdir()
     root = _write_process(proc_root, 46, uid=1000, start_ticks=1000)
@@ -366,9 +366,9 @@ def test_host_process_sample_detects_pid_reuse(tmp_path: Path):
             (root / "stat").write_text(fields[0] + " 2000\n", encoding="utf-8")
 
     tools._sleep = reuse_pid_after_first_interval
-    result = tools.host_process_sample(
+    result = tools.sample_host_process(
         ToolCall(
-            "host_process_sample",
+            "sample_host_process",
             {"pid": 46, "duration_seconds": 1.0, "interval_ms": 500},
         )
     )
@@ -378,7 +378,7 @@ def test_host_process_sample_detects_pid_reuse(tmp_path: Path):
     assert result.data["sample_count"] == 1
 
 
-def test_host_memory_parses_meminfo_load_and_pressure(tmp_path: Path):
+def test_get_host_memory_parses_meminfo_load_and_pressure(tmp_path: Path):
     proc_root = tmp_path / "proc"
     (proc_root / "pressure").mkdir(parents=True)
     (proc_root / "meminfo").write_text(
@@ -395,7 +395,7 @@ def test_host_memory_parses_meminfo_load_and_pressure(tmp_path: Path):
     )
 
     tools = HostTools(ToolRuntimeConfig(workspace=Workspace(tmp_path)), proc_root=proc_root, owner_uid=1000)
-    result = tools.host_memory(ToolCall("host_memory", {}))
+    result = tools.get_host_memory(ToolCall("get_host_memory", {}))
 
     assert result.ok is True
     assert result.data["mem_used_kb"] == 600
@@ -404,7 +404,7 @@ def test_host_memory_parses_meminfo_load_and_pressure(tmp_path: Path):
 
 
 def test_parse_pressure_permission_denied_returns_empty():
-    """PSI bloqueado por EACCES (ex.: Android) não pode derrubar host_memory."""
+    """PSI bloqueado por EACCES (ex.: Android) não pode derrubar get_host_memory."""
 
     class DeniedPath:
         def is_file(self) -> bool:
@@ -416,8 +416,8 @@ def test_parse_pressure_permission_denied_returns_empty():
     assert _parse_pressure(DeniedPath()) == {}
 
 
-def test_host_memory_ok_without_pressure_dir(tmp_path: Path):
-    """host_memory degrada para pressure vazio quando PSI não existe."""
+def test_get_host_memory_ok_without_pressure_dir(tmp_path: Path):
+    """get_host_memory degrada para pressure vazio quando PSI não existe."""
     proc_root = tmp_path / "proc"
     proc_root.mkdir()
     (proc_root / "meminfo").write_text(
@@ -426,7 +426,7 @@ def test_host_memory_ok_without_pressure_dir(tmp_path: Path):
     )
 
     tools = HostTools(ToolRuntimeConfig(workspace=Workspace(tmp_path)), proc_root=proc_root, owner_uid=1000)
-    result = tools.host_memory(ToolCall("host_memory", {}))
+    result = tools.get_host_memory(ToolCall("get_host_memory", {}))
 
     assert result.ok is True
     assert result.data["pressure"] == {}
@@ -435,20 +435,20 @@ def test_host_memory_ok_without_pressure_dir(tmp_path: Path):
 def test_host_validator_rejects_invalid_arguments(tmp_path: Path):
     validator = HostToolsValidator(ToolRuntimeConfig(workspace=Workspace(tmp_path)))
 
-    validator.validate(ToolCall("host_processes", {"limit": 10, "sort": "rss"}))
-    validator.validate(ToolCall("host_process_inspect", {"pid": 1}))
+    validator.validate(ToolCall("list_host_processes", {"limit": 10, "sort": "rss"}))
+    validator.validate(ToolCall("inspect_host_process", {"pid": 1}))
     validator.validate(
         ToolCall(
-            "host_process_sample",
+            "sample_host_process",
             {"pid": 1, "duration_seconds": 5, "interval_ms": 500},
         )
     )
-    validator.validate(ToolCall("host_memory", {}))
+    validator.validate(ToolCall("get_host_memory", {}))
 
     with pytest.raises(ToolPolicyError):
         validator.validate(
             ToolCall(
-                "host_process_sample",
+                "sample_host_process",
                 {"pid": 1, "duration_seconds": 60, "interval_ms": 100},
             )
         )
@@ -456,7 +456,7 @@ def test_host_validator_rejects_invalid_arguments(tmp_path: Path):
     with pytest.raises(ToolPolicyError):
         validator.validate(
             ToolCall(
-                "host_process_sample",
+                "sample_host_process",
                 {"pid": 1, "duration_seconds": 1, "interval_ms": 2000},
             )
         )

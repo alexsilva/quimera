@@ -1,16 +1,16 @@
-"""Família ``workflows_*`` — orquestração distribuída de tarefas com dependências.
+"""Tools de workflow — orquestração distribuída de tarefas com dependências.
 
 Camada fina que adapta o ``WorkflowCoordinator`` às tools: valida argumentos,
 confere o dono (o agente coordenador que criou o workflow) e traduz erros de
 domínio em ``ToolResult``. Nenhuma regra de negócio vive aqui.
 
-- ``workflows_create``: valida e publica um plano (``dry_run`` só valida);
-- ``workflows_start``: inicia a execução (mesma aprovação de ``tasks_create``);
-- ``workflows_status``: estado e evidências lidos do banco;
-- ``workflows_control``: pausa ou retoma;
-- ``workflows_replan``: nova versão do plano (mesma aprovação de ``tasks_create``);
-- ``workflows_cancel``: cancela o workflow e suas execuções em curso;
-- ``workflows_finish``: conclusão explícita (completed, blocked ou failed).
+- ``create_workflow``: valida e publica um plano (``dry_run`` só valida);
+- ``start_workflow``: inicia a execução (mesma aprovação de ``create_task``);
+- ``get_workflow_status``: estado e evidências lidos do banco;
+- ``control_workflow``: pausa ou retoma;
+- ``replan_workflow``: nova versão do plano (mesma aprovação de ``create_task``);
+- ``cancel_workflow``: cancela o workflow e suas execuções em curso;
+- ``finish_workflow``: conclusão explícita (completed, blocked ou failed).
 """
 from __future__ import annotations
 
@@ -28,17 +28,17 @@ from ...workflows.presentation import snapshot_payload
 from .base import ToolBase, ValidatableTool
 
 _WORKFLOW_TOOL_NAMES = [
-    "workflows_create",
-    "workflows_start",
-    "workflows_status",
-    "workflows_control",
-    "workflows_replan",
-    "workflows_cancel",
-    "workflows_finish",
+    "create_workflow",
+    "start_workflow",
+    "get_workflow_status",
+    "control_workflow",
+    "replan_workflow",
+    "cancel_workflow",
+    "finish_workflow",
 ]
 # Tools que colocam trabalho novo em movimento: proibidas dentro de uma task de
 # workflow, cujo executor roda com auto-aprovação de tasks (sem cascatas).
-_SPAWNING_TOOLS = frozenset({"workflows_create", "workflows_start", "workflows_replan"})
+_SPAWNING_TOOLS = frozenset({"create_workflow", "start_workflow", "replan_workflow"})
 _CONTROL_ACTIONS = frozenset({"pause", "resume"})
 _FINISH_OUTCOMES = frozenset({"completed", "blocked", "failed"})
 _PLAN_FIELDS = (
@@ -68,9 +68,16 @@ class WorkflowTools(
         "set_workflow_service",
         "set_orchestrator_provider",
         "is_workflows_available",
+        "create_workflow",
+        "start_workflow",
+        "get_workflow_status",
+        "control_workflow",
+        "replan_workflow",
+        "cancel_workflow",
+        "finish_workflow",
     ),
 ):
-    """Ferramentas ``workflows_*``."""
+    """Ferramentas de workflow."""
 
     def __init__(self, config: ToolRuntimeConfig) -> None:
         super().__init__(config)
@@ -82,7 +89,7 @@ class WorkflowTools(
         self._service = service
 
     def set_orchestrator_provider(self, fn: Callable[[], str | None] | None) -> None:
-        """Injeta o provider do orquestrador ativo (mesma regra de ``tasks_delegate``)."""
+        """Injeta o provider do orquestrador ativo (mesma regra de ``delegate_task``)."""
         self._orchestrator_provider = fn
 
     def is_workflows_available(self) -> bool:
@@ -179,14 +186,14 @@ class WorkflowTools(
 
     # ── Tools ──────────────────────────────────────────────────────────
 
-    def workflows_create(self, call: ToolCall) -> ToolResult:
-        """Valida e publica um plano estruturado; fica ``ready`` até ``workflows_start``."""
+    def create_workflow(self, call: ToolCall) -> ToolResult:
+        """Valida e publica um plano estruturado; fica ``ready`` até ``start_workflow``."""
         caller = self._caller(call)
         if not caller:
             return ToolResult(
                 ok=False,
                 tool_name=call.name,
-                error="workflows_create requires a trusted agent identity",
+                error="create_workflow requires a trusted agent identity",
             )
         payload = self._plan_payload(call.arguments)
 
@@ -201,12 +208,12 @@ class WorkflowTools(
             result = coordinator.create(payload, requested_by=caller)
             data = snapshot_payload(coordinator.snapshot(result.workflow.id))
             data["created"] = result.created
-            data["next"] = {"tool": "workflows_start", "arguments": {"workflow_id": data["workflow_id"]}}
+            data["next"] = {"tool": "start_workflow", "arguments": {"workflow_id": data["workflow_id"]}}
             return data
 
         return self._run(call, action)
 
-    def workflows_start(self, call: ToolCall) -> ToolResult:
+    def start_workflow(self, call: ToolCall) -> ToolResult:
         """Inicia a execução distribuída; repetir a chamada é idempotente."""
         return self._owned_action(
             call,
@@ -215,7 +222,7 @@ class WorkflowTools(
             ),
         )
 
-    def workflows_status(self, call: ToolCall) -> ToolResult:
+    def get_workflow_status(self, call: ToolCall) -> ToolResult:
         """Estado persistido; sem ``workflow_id`` resume os workflows abertos."""
         include = call.arguments.get("include_results") is True
         workflow_id = call.arguments.get("workflow_id")
@@ -232,7 +239,7 @@ class WorkflowTools(
 
         return self._run(call, action)
 
-    def workflows_control(self, call: ToolCall) -> ToolResult:
+    def control_workflow(self, call: ToolCall) -> ToolResult:
         """Pausa (sem novas reivindicações) ou retoma um workflow."""
         action_name = call.arguments["action"]
 
@@ -246,7 +253,7 @@ class WorkflowTools(
 
         return self._owned_action(call, action)
 
-    def workflows_replan(self, call: ToolCall) -> ToolResult:
+    def replan_workflow(self, call: ToolCall) -> ToolResult:
         """Aplica uma nova versão do plano (lista completa), preservando o que segue válido."""
         payload = self._plan_payload(call.arguments)
 
@@ -265,7 +272,7 @@ class WorkflowTools(
 
         return self._owned_action(call, action)
 
-    def workflows_cancel(self, call: ToolCall) -> ToolResult:
+    def cancel_workflow(self, call: ToolCall) -> ToolResult:
         """Cancela o workflow e interrompe só as execuções dele."""
         reason = call.arguments.get("reason")
 
@@ -277,7 +284,7 @@ class WorkflowTools(
 
         return self._owned_action(call, action)
 
-    def workflows_finish(self, call: ToolCall) -> ToolResult:
+    def finish_workflow(self, call: ToolCall) -> ToolResult:
         """Conclusão explícita: ``completed`` exige todas as tasks aceitas."""
 
         def action(coordinator, workflow):
@@ -292,7 +299,7 @@ class WorkflowTools(
 
 
 class WorkflowToolsValidator(ValidatableTool):
-    """Validação de argumentos das tools ``workflows_*`` (a do plano é do domínio)."""
+    """Validação de argumentos das tools de workflow (a do plano é do domínio)."""
 
     @staticmethod
     def _require_id(call: ToolCall, *, required: bool = True) -> None:
@@ -302,46 +309,46 @@ class WorkflowToolsValidator(ValidatableTool):
         if not isinstance(value, int) or isinstance(value, bool):
             raise ToolPolicyError(f"{call.name} requer 'workflow_id' inteiro")
 
-    def _validate_workflows_create(self, call: ToolCall) -> None:
+    def _validate_create_workflow(self, call: ToolCall) -> None:
         if not isinstance(call.arguments.get("work_items"), list):
-            raise ToolPolicyError("workflows_create requer 'work_items' como lista")
+            raise ToolPolicyError("create_workflow requer 'work_items' como lista")
         dry_run = call.arguments.get("dry_run")
         if dry_run is not None and not isinstance(dry_run, bool):
-            raise ToolPolicyError("workflows_create requer 'dry_run' booleano")
+            raise ToolPolicyError("create_workflow requer 'dry_run' booleano")
 
-    def _validate_workflows_start(self, call: ToolCall) -> None:
+    def _validate_start_workflow(self, call: ToolCall) -> None:
         self._require_id(call)
 
-    def _validate_workflows_status(self, call: ToolCall) -> None:
+    def _validate_get_workflow_status(self, call: ToolCall) -> None:
         self._require_id(call, required=False)
 
-    def _validate_workflows_control(self, call: ToolCall) -> None:
+    def _validate_control_workflow(self, call: ToolCall) -> None:
         self._require_id(call)
         if call.arguments.get("action") not in _CONTROL_ACTIONS:
-            raise ToolPolicyError("workflows_control requer 'action' pause ou resume")
+            raise ToolPolicyError("control_workflow requer 'action' pause ou resume")
 
-    def _validate_workflows_replan(self, call: ToolCall) -> None:
+    def _validate_replan_workflow(self, call: ToolCall) -> None:
         self._require_id(call)
         base = call.arguments.get("base_version")
         if not isinstance(base, int) or isinstance(base, bool) or base < 1:
-            raise ToolPolicyError("workflows_replan requer 'base_version' inteiro positivo")
+            raise ToolPolicyError("replan_workflow requer 'base_version' inteiro positivo")
         if not isinstance(call.arguments.get("work_items"), list):
-            raise ToolPolicyError("workflows_replan requer 'work_items' como lista completa")
+            raise ToolPolicyError("replan_workflow requer 'work_items' como lista completa")
 
-    def _validate_workflows_cancel(self, call: ToolCall) -> None:
+    def _validate_cancel_workflow(self, call: ToolCall) -> None:
         self._require_id(call)
 
-    def _validate_workflows_finish(self, call: ToolCall) -> None:
+    def _validate_finish_workflow(self, call: ToolCall) -> None:
         self._require_id(call)
         if call.arguments.get("outcome") not in _FINISH_OUTCOMES:
-            raise ToolPolicyError("workflows_finish requer 'outcome' completed, blocked ou failed")
+            raise ToolPolicyError("finish_workflow requer 'outcome' completed, blocked ou failed")
         summary = call.arguments.get("summary")
         if not isinstance(summary, str) or not summary.strip():
-            raise ToolPolicyError("workflows_finish requer 'summary' nao vazio")
+            raise ToolPolicyError("finish_workflow requer 'summary' nao vazio")
 
 
 def register(registry, policy, config) -> WorkflowTools:
-    """Registra a família ``workflows_*`` e sua validação; devolve a instância para injeção."""
+    """Registra as tools de workflow e sua validação; devolve a instância para injeção."""
     tools = WorkflowTools(config)
     validator = WorkflowToolsValidator(config)
     for name in _WORKFLOW_TOOL_NAMES:

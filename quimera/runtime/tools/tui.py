@@ -1,8 +1,8 @@
 """Ferramentas de diagnóstico da interface Textual (TUI).
 
 Existem só com ``--debug`` e a TUI Textual ativa: o wiring da aplicação injeta
-um :class:`TuiScreenshotProvider` e, sem ele, ``tui_screenshot`` sai do
-catálogo publicado (capability ``tui_screenshot``) e a chamada direta recusa.
+um :class:`TuiScreenshotProvider` e, sem ele, ``capture_tui_screenshot`` sai do
+catálogo publicado (capability ``capture_tui_screenshot``) e a chamada direta recusa.
 Como o agente não vê o terminal, a tela chega em texto, linha a linha, junto
 com a geometria do feed; o SVG (o mesmo que a paleta de comandos do Textual
 salva) fica no diretório de screenshots da sessão para o humano abrir.
@@ -23,11 +23,11 @@ from .base import ToolBase, ValidatableTool
 
 _logger = logging.getLogger(__name__)
 
-_TUI_TOOL_NAMES = ["tui_screenshot"]
+_TUI_TOOL_NAMES = ["capture_tui_screenshot"]
 _FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$")
 _MAX_TITLE_CHARS = 120
 _UNAVAILABLE_ERROR = (
-    "tui_screenshot só existe com --debug e a interface Textual ativa."
+    "capture_tui_screenshot só existe com --debug e a interface Textual ativa."
 )
 
 
@@ -38,7 +38,7 @@ class TuiScreenshotProvider:
     ``capture(title=...)`` devolve um objeto com ``text``, ``svg``, ``width``,
     ``height`` e ``feed`` (ver ``quimera.ui.textual.screenshot``). O SVG é
     salvo em ``output_dir`` com o ``session_id`` no nome. ``log_event``, quando
-    presente, recebe o evento ``tui_screenshot`` do audit de render.
+    presente, recebe o evento ``capture_tui_screenshot`` do audit de render.
     """
 
     capture: Callable[..., Any]
@@ -81,7 +81,11 @@ def _format_summary(shot: Any, feed: dict[str, Any], path: Path) -> str:
 class TuiTools(
     ToolBase,
     tool_prefix="tui",
-    tool_public_methods=("set_screenshot_provider", "is_tui_screenshot_available"),
+    tool_public_methods=(
+        "set_screenshot_provider",
+        "is_capture_tui_screenshot_available",
+        "capture_tui_screenshot",
+    ),
 ):
     """Diagnóstico read-only da TUI: nada aqui altera o workspace."""
 
@@ -93,11 +97,11 @@ class TuiTools(
         """Injeta (ou remove) a captura de tela fornecida pela aplicação."""
         self._provider = provider
 
-    def is_tui_screenshot_available(self) -> bool:
-        """Indica se ``tui_screenshot`` está operável no contexto atual."""
+    def is_capture_tui_screenshot_available(self) -> bool:
+        """Indica se ``capture_tui_screenshot`` está operável no contexto atual."""
         return self._provider is not None
 
-    def tui_screenshot(self, call: ToolCall) -> ToolResult:
+    def capture_tui_screenshot(self, call: ToolCall) -> ToolResult:
         """Captura a tela atual da TUI: texto no ``content``, SVG em disco."""
         provider = self._provider
         if provider is None:
@@ -127,14 +131,14 @@ class TuiTools(
         if provider.log_event is not None:
             try:
                 provider.log_event(
-                    "tui_screenshot",
+                    "capture_tui_screenshot",
                     path=str(path),
                     width=shot.width,
                     height=shot.height,
                     **{f"feed_{key}": value for key, value in feed.items()},
                 )
             except Exception as exc:  # noqa: BLE001 - audit nunca derruba a tool
-                _logger.debug("tui_screenshot: registrar o evento de audit falhou: %s", exc)
+                _logger.debug("capture_tui_screenshot: registrar o evento de audit falhou: %s", exc)
         return ToolResult(
             ok=True,
             tool_name=call.name,
@@ -152,24 +156,24 @@ class TuiTools(
 class TuiToolsValidator(ValidatableTool):
     """Validação de argumentos antes da execução."""
 
-    def _validate_tui_screenshot(self, call: ToolCall) -> None:
+    def _validate_capture_tui_screenshot(self, call: ToolCall) -> None:
         filename = call.arguments.get("filename")
         if filename is not None:
             if not isinstance(filename, str):
-                raise ToolPolicyError("tui_screenshot.filename deve ser string")
+                raise ToolPolicyError("capture_tui_screenshot.filename deve ser string")
             name = filename.strip()
             if name and not _FILENAME_RE.match(name):
                 raise ToolPolicyError(
-                    "tui_screenshot.filename deve ser um nome simples "
+                    "capture_tui_screenshot.filename deve ser um nome simples "
                     "(letras, dígitos, '.', '_' ou '-', sem diretórios)"
                 )
         title = call.arguments.get("title")
         if title is not None:
             if not isinstance(title, str):
-                raise ToolPolicyError("tui_screenshot.title deve ser string")
+                raise ToolPolicyError("capture_tui_screenshot.title deve ser string")
             if len(title) > _MAX_TITLE_CHARS:
                 raise ToolPolicyError(
-                    f"tui_screenshot.title deve ter no máximo {_MAX_TITLE_CHARS} caracteres"
+                    f"capture_tui_screenshot.title deve ter no máximo {_MAX_TITLE_CHARS} caracteres"
                 )
 
 

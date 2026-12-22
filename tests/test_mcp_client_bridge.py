@@ -374,7 +374,7 @@ def test_initialize_http_identifica_o_quimera_com_a_versao(monkeypatch):
     transport = HttpMCPTransport("https://mcp.example.test/mcp")
     sent = []
     monkeypatch.setattr(
-        transport, "_http_request", lambda method, **kwargs: sent.append(kwargs["data"]) or {}
+        transport, "_send_http_request", lambda method, **kwargs: sent.append(kwargs["data"]) or {}
     )
 
     transport.http_initialize()

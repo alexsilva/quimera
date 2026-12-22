@@ -1,4 +1,4 @@
-"""Testes unitários para WebTool (web_search e web_fetch)."""
+"""Testes unitários para WebTool (search_web e fetch_webpage)."""
 
 from unittest.mock import patch, MagicMock
 
@@ -51,7 +51,7 @@ def mock_public_dns():
 
 
 # ---------------------------------------------------------------------------
-# web_search – sucesso com DuckDuckGo Lite HTML
+# search_web – sucesso com DuckDuckGo Lite HTML
 # ---------------------------------------------------------------------------
 
 DUCK_HTML_SAMPLE = """\
@@ -76,12 +76,12 @@ DUCK_HTML_SAMPLE = """\
 """
 
 
-def test_web_search_returns_links(web_tool, mock_post_curl):
-    """web_search retorna lista de links do HTML do DuckDuckGo Lite."""
+def test_search_web_returns_links(web_tool, mock_post_curl):
+    """search_web retorna lista de links do HTML do DuckDuckGo Lite."""
     mock_post_curl.return_value = DUCK_HTML_SAMPLE
 
-    result = web_tool.web_search(ToolCall(
-        name="web_search",
+    result = web_tool.search_web(ToolCall(
+        name="search_web",
         arguments={"query": "teste", "count": 2},
     ))
 
@@ -94,10 +94,10 @@ def test_web_search_returns_links(web_tool, mock_post_curl):
     assert data["results"][0]["snippet"] == "Exemplo de snippet 1"
 
 
-def test_web_search_empty_query(web_tool, mock_curl, mock_post_curl):
+def test_search_web_empty_query(web_tool, mock_curl, mock_post_curl):
     """Query vazia retorna erro sem chamar curl."""
-    result = web_tool.web_search(ToolCall(
-        name="web_search",
+    result = web_tool.search_web(ToolCall(
+        name="search_web",
         arguments={"query": ""},
     ))
 
@@ -107,12 +107,12 @@ def test_web_search_empty_query(web_tool, mock_curl, mock_post_curl):
     mock_post_curl.assert_not_called()
 
 
-def test_web_search_uses_configured_urls(web_tool, mock_post_curl):
+def test_search_web_uses_configured_urls(web_tool, mock_post_curl):
     """Confirma que as URLs das constantes da classe são usadas."""
     mock_post_curl.return_value = "<html></html>"
 
-    web_tool.web_search(ToolCall(
-        name="web_search",
+    web_tool.search_web(ToolCall(
+        name="search_web",
         arguments={"query": "python"},
     ))
 
@@ -123,7 +123,7 @@ def test_web_search_uses_configured_urls(web_tool, mock_post_curl):
     assert "q=python" in called_payload
 
 
-def test_web_search_fallback_json(web_tool, mock_curl, mock_post_curl):
+def test_search_web_fallback_json(web_tool, mock_curl, mock_post_curl):
     """Quando o HTML não retorna links, tenta fallback JSON da API."""
     mock_post_curl.return_value = "<html></html>"  # Primeira chamada (lite) – vazio
     mock_curl.return_value = json.dumps({          # Segunda chamada (API JSON)
@@ -132,8 +132,8 @@ def test_web_search_fallback_json(web_tool, mock_curl, mock_post_curl):
         "AbstractURL": "https://pt.wikipedia.org/wiki/Python",
     })
 
-    result = web_tool.web_search(ToolCall(
-        name="web_search",
+    result = web_tool.search_web(ToolCall(
+        name="search_web",
         arguments={"query": "python"},
     ))
 
@@ -142,12 +142,12 @@ def test_web_search_fallback_json(web_tool, mock_curl, mock_post_curl):
     assert "Python" in result.data["results"][0]["snippet"]
 
 
-def test_web_search_curl_error(web_tool, mock_post_curl):
+def test_search_web_curl_error(web_tool, mock_post_curl):
     """Falha no curl retorna ToolResult com ok=False."""
     mock_post_curl.side_effect = TimeoutError("curl timeout")
 
-    result = web_tool.web_search(ToolCall(
-        name="web_search",
+    result = web_tool.search_web(ToolCall(
+        name="search_web",
         arguments={"query": "teste"},
     ))
 
@@ -155,12 +155,12 @@ def test_web_search_curl_error(web_tool, mock_post_curl):
     assert "timeout" in result.error.lower()
 
 
-def test_web_search_supports_num_results_alias(web_tool, mock_post_curl):
+def test_search_web_supports_num_results_alias(web_tool, mock_post_curl):
     """`num_results` no schema também limita a quantidade de resultados."""
     mock_post_curl.return_value = DUCK_HTML_SAMPLE
 
-    result = web_tool.web_search(ToolCall(
-        name="web_search",
+    result = web_tool.search_web(ToolCall(
+        name="search_web",
         arguments={"query": "teste", "num_results": 1},
     ))
 
@@ -168,15 +168,15 @@ def test_web_search_supports_num_results_alias(web_tool, mock_post_curl):
     assert result.data["total"] == 1
 
 
-def test_web_search_parses_duckduckgo_redirect_links(web_tool, mock_post_curl):
+def test_search_web_parses_duckduckgo_redirect_links(web_tool, mock_post_curl):
     """Links internos /l/?uddg são convertidos para URL final."""
     mock_post_curl.return_value = (
         "<td class='result-snippet'>Resumo</td>"
         "<a class='result-link' href='//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fpage'>Titulo</a>"
     )
 
-    result = web_tool.web_search(ToolCall(
-        name="web_search",
+    result = web_tool.search_web(ToolCall(
+        name="search_web",
         arguments={"query": "teste"},
     ))
 
@@ -186,7 +186,7 @@ def test_web_search_parses_duckduckgo_redirect_links(web_tool, mock_post_curl):
 
 
 # ---------------------------------------------------------------------------
-# web_fetch – download de URLs
+# fetch_webpage – download de URLs
 # ---------------------------------------------------------------------------
 
 HTML_SAMPLE = """\
@@ -197,12 +197,12 @@ HTML_SAMPLE = """\
 """
 
 
-def test_web_fetch_strips_html(web_tool, mock_curl, mock_public_dns):
-    """web_fetch retorna texto limpo (sem tags HTML)."""
+def test_fetch_webpage_strips_html(web_tool, mock_curl, mock_public_dns):
+    """fetch_webpage retorna texto limpo (sem tags HTML)."""
     mock_curl.return_value = HTML_SAMPLE
 
-    result = web_tool.web_fetch(ToolCall(
-        name="web_fetch",
+    result = web_tool.fetch_webpage(ToolCall(
+        name="fetch_webpage",
         arguments={"url": "https://exemplo.com"},
     ))
 
@@ -215,12 +215,12 @@ def test_web_fetch_strips_html(web_tool, mock_curl, mock_public_dns):
     assert "exemplo" in content
 
 
-def test_web_fetch_raw_mode(web_tool, mock_curl, mock_public_dns):
+def test_fetch_webpage_raw_mode(web_tool, mock_curl, mock_public_dns):
     """Com raw=True, retorna HTML puro."""
     mock_curl.return_value = HTML_SAMPLE
 
-    result = web_tool.web_fetch(ToolCall(
-        name="web_fetch",
+    result = web_tool.fetch_webpage(ToolCall(
+        name="fetch_webpage",
         arguments={"url": "https://exemplo.com", "raw": True},
     ))
 
@@ -229,10 +229,10 @@ def test_web_fetch_raw_mode(web_tool, mock_curl, mock_public_dns):
     assert "<h1>Título</h1>" in content
 
 
-def test_web_fetch_empty_url(web_tool, mock_curl):
+def test_fetch_webpage_empty_url(web_tool, mock_curl):
     """URL vazia retorna erro."""
-    result = web_tool.web_fetch(ToolCall(
-        name="web_fetch",
+    result = web_tool.fetch_webpage(ToolCall(
+        name="fetch_webpage",
         arguments={"url": ""},
     ))
 
@@ -241,12 +241,12 @@ def test_web_fetch_empty_url(web_tool, mock_curl):
     mock_curl.assert_not_called()
 
 
-def test_web_fetch_resolves_url(web_tool, mock_curl, mock_public_dns):
+def test_fetch_webpage_resolves_url(web_tool, mock_curl, mock_public_dns):
     """URL sem esquema recebe https:// prefixo."""
     mock_curl.return_value = "conteudo"
 
-    result = web_tool.web_fetch(ToolCall(
-        name="web_fetch",
+    result = web_tool.fetch_webpage(ToolCall(
+        name="fetch_webpage",
         arguments={"url": "exemplo.com"},
     ))
 
@@ -255,12 +255,12 @@ def test_web_fetch_resolves_url(web_tool, mock_curl, mock_public_dns):
     assert called_url.startswith("https://")
 
 
-def test_web_fetch_curl_error(web_tool, mock_curl, mock_public_dns):
+def test_fetch_webpage_curl_error(web_tool, mock_curl, mock_public_dns):
     """Falha no curl retorna ToolResult com ok=False."""
     mock_curl.side_effect = TimeoutError("curl timeout")
 
-    result = web_tool.web_fetch(ToolCall(
-        name="web_fetch",
+    result = web_tool.fetch_webpage(ToolCall(
+        name="fetch_webpage",
         arguments={"url": "https://exemplo.com"},
     ))
 
@@ -268,12 +268,12 @@ def test_web_fetch_curl_error(web_tool, mock_curl, mock_public_dns):
     assert "timeout" in result.error.lower()
 
 
-def test_web_fetch_timeout_parameter(web_tool, mock_curl, mock_public_dns):
+def test_fetch_webpage_timeout_parameter(web_tool, mock_curl, mock_public_dns):
     """Parâmetro timeout é repassado ao curl."""
     mock_curl.return_value = "conteudo"
 
-    result = web_tool.web_fetch(ToolCall(
-        name="web_fetch",
+    result = web_tool.fetch_webpage(ToolCall(
+        name="fetch_webpage",
         arguments={"url": "https://exemplo.com", "timeout": 15},
     ))
 
@@ -282,14 +282,14 @@ def test_web_fetch_timeout_parameter(web_tool, mock_curl, mock_public_dns):
     assert called_timeout == 15
 
 
-def test_web_fetch_rejects_non_global_resolved_address(web_tool, mock_curl):
+def test_fetch_webpage_rejects_non_global_resolved_address(web_tool, mock_curl):
     """IP resolvido não global (privado/CGNAT/loopback) bloqueia o fetch."""
     with patch(
         "quimera.runtime.tools.web.socket.getaddrinfo",
         return_value=[(2, 1, 6, "", ("100.64.0.1", 443))],
     ):
-        result = web_tool.web_fetch(ToolCall(
-            name="web_fetch",
+        result = web_tool.fetch_webpage(ToolCall(
+            name="fetch_webpage",
             arguments={"url": "https://exemplo.com"},
         ))
 
@@ -298,14 +298,14 @@ def test_web_fetch_rejects_non_global_resolved_address(web_tool, mock_curl):
     mock_curl.assert_not_called()
 
 
-def test_web_fetch_fails_closed_on_dns_error(web_tool, mock_curl):
+def test_fetch_webpage_fails_closed_on_dns_error(web_tool, mock_curl):
     """Falha de resolução DNS bloqueia o fetch em vez de prosseguir (fail-closed)."""
     with patch(
         "quimera.runtime.tools.web.socket.getaddrinfo",
         side_effect=OSError("dns down"),
     ):
-        result = web_tool.web_fetch(ToolCall(
-            name="web_fetch",
+        result = web_tool.fetch_webpage(ToolCall(
+            name="fetch_webpage",
             arguments={"url": "https://exemplo.com"},
         ))
 
@@ -314,12 +314,12 @@ def test_web_fetch_fails_closed_on_dns_error(web_tool, mock_curl):
     mock_curl.assert_not_called()
 
 
-def test_web_fetch_pins_validated_address(web_tool, mock_curl, mock_public_dns):
-    """web_fetch fixa o IP validado no curl via --resolve (anti DNS rebinding)."""
+def test_fetch_webpage_pins_validated_address(web_tool, mock_curl, mock_public_dns):
+    """fetch_webpage fixa o IP validado no curl via --resolve (anti DNS rebinding)."""
     mock_curl.return_value = "conteudo"
 
-    result = web_tool.web_fetch(ToolCall(
-        name="web_fetch",
+    result = web_tool.fetch_webpage(ToolCall(
+        name="fetch_webpage",
         arguments={"url": "https://exemplo.com"},
     ))
 
@@ -327,19 +327,19 @@ def test_web_fetch_pins_validated_address(web_tool, mock_curl, mock_public_dns):
     assert mock_curl.call_args[1]["resolve"] == "exemplo.com:443:93.184.216.34"
 
 
-def test_http_request_rejects_url_without_host(web_tool):
+def test_send_http_request_rejects_url_without_host(web_tool):
     validator = WebToolValidator(web_tool.config)
     with pytest.raises(ToolPolicyError, match="URL http/https válida com host"):
-        validator.validate(ToolCall(name="http_request", arguments={"url": "https://"}))
+        validator.validate(ToolCall(name="send_http_request", arguments={"url": "https://"}))
 
 
-def test_http_request_rejects_non_global_resolved_address(web_tool):
+def test_send_http_request_rejects_non_global_resolved_address(web_tool):
     with patch(
         "quimera.runtime.tools.web.socket.getaddrinfo",
         return_value=[(2, 1, 6, "", ("100.64.0.1", 443))],
     ), patch("quimera.runtime.tools.web.subprocess.run") as run:
-        result = web_tool.http_request(
-            ToolCall(name="http_request", arguments={"url": "https://example.com"})
+        result = web_tool.send_http_request(
+            ToolCall(name="send_http_request", arguments={"url": "https://example.com"})
         )
 
     assert result.ok is False
@@ -347,7 +347,7 @@ def test_http_request_rejects_non_global_resolved_address(web_tool):
     run.assert_not_called()
 
 
-def test_http_request_pins_validated_address_with_curl_resolve(web_tool):
+def test_send_http_request_pins_validated_address_with_curl_resolve(web_tool):
     completed = MagicMock(
         stdout="HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nok",
         stderr="",
@@ -357,8 +357,8 @@ def test_http_request_pins_validated_address_with_curl_resolve(web_tool):
         "quimera.runtime.tools.web.socket.getaddrinfo",
         return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
     ), patch("quimera.runtime.tools.web.subprocess.run", return_value=completed) as run:
-        result = web_tool.http_request(
-            ToolCall(name="http_request", arguments={"url": "https://example.com/api"})
+        result = web_tool.send_http_request(
+            ToolCall(name="send_http_request", arguments={"url": "https://example.com/api"})
         )
 
     assert result.ok is True

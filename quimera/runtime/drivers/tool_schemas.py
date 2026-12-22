@@ -37,7 +37,7 @@ _CAPABILITY_METHODS = {
     "workflows": "is_workflows_available",
     "ask_user": "is_ask_user_available",
     "update_shared_state": "is_update_state_available",
-    "tui_screenshot": "is_tui_screenshot_available",
+    "capture_tui_screenshot": "is_capture_tui_screenshot_available",
 }
 
 

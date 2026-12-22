@@ -509,14 +509,14 @@ def test_delegation_shown_again_before_its_execution_does_not_duplicate_the_card
     assert model._delegation_slots == {"dlg-1": ["__global__#dlg-1"]}
 
 
-# --- preview de tasks_delegate consumida por tool_call_id ---------------------
+# --- preview de delegate_task consumida por tool_call_id ---------------------
 
 
 def _two_orchestrators_delegating_same_task(model: TextualFeedModel) -> None:
     delegate = {"target_agent": "codex", "request": "revisar patch"}
     for agent, call_id in (("alpha", "call-a"), ("beta", "call-b")):
         model.apply(_update(agent, f"{agent} delegando", run_id=f"{agent}-run"))
-        model.apply(_tool(agent, "tasks_delegate", delegate, run_id=f"{agent}-run", tool_call_id=call_id))
+        model.apply(_tool(agent, "delegate_task", delegate, run_id=f"{agent}-run", tool_call_id=call_id))
 
 
 def test_delegation_consumes_only_the_preview_of_its_own_tool_call():
@@ -537,7 +537,7 @@ def test_delegation_consumes_the_preview_even_when_the_orchestrator_name_differs
     # com o nome do perfil como está.
     model = TextualFeedModel()
     model.apply(_update("Claude", "delegando", run_id="r1"))
-    model.apply(_tool("Claude", "tasks_delegate", {"target_agent": "codex", "request": "revisar"}, run_id="r1", tool_call_id="call-1"))
+    model.apply(_tool("Claude", "delegate_task", {"target_agent": "codex", "request": "revisar"}, run_id="r1", tool_call_id="call-1"))
 
     model.apply(_delegation("dlg-1", tool_call_id="call-1", from_agent="claude"))
 
@@ -550,14 +550,14 @@ def test_anonymous_http_orchestrator_consumes_its_preview_by_tool_call_id_alone(
     # "mcp-http". Sem execução do "agente" no feed, vale o tool_call_id.
     model = TextualFeedModel()
     model.apply(_update("mcp-http", "delegando", run_id="h1"))
-    model.apply(_tool("mcp-http", "tasks_delegate", {"target_agent": "codex", "request": "revisar"}, run_id="h1", tool_call_id="call-h"))
+    model.apply(_tool("mcp-http", "delegate_task", {"target_agent": "codex", "request": "revisar"}, run_id="h1", tool_call_id="call-h"))
 
     model.apply(_delegation("dlg-h", tool_call_id="call-h", from_agent="agente"))
 
     assert "tools" not in model.items[0].event.payload
 
 
-def test_anonymous_orchestrator_fallback_only_consumes_a_tasks_delegate_line():
+def test_anonymous_orchestrator_fallback_only_consumes_a_delegate_task_line():
     # Sem execução do orquestrador, o id sozinho não pode tirar uma tool
     # qualquer de outro agente: ids sequenciais de dois perfis podem bater.
     model = TextualFeedModel()
@@ -586,7 +586,7 @@ def test_delegation_with_source_run_id_consumes_the_preview_of_that_run_only():
     delegate = {"target_agent": "codex", "request": "revisar"}
     for run in ("r1", "r2"):
         model.apply(_update("claude", f"execução {run}", run_id=run))
-        model.apply(_tool("claude", "tasks_delegate", delegate, run_id=run, tool_call_id="call-same"))
+        model.apply(_tool("claude", "delegate_task", delegate, run_id=run, tool_call_id="call-same"))
 
     event = _delegation("dlg-2", tool_call_id="call-same", from_agent="claude")
     event.payload["source_run_id"] = "r2"
@@ -611,7 +611,7 @@ def test_delegation_steps_with_same_tool_call_id_consume_the_preview_once():
     model = TextualFeedModel()
     model.apply(_update("alpha", "delegando", run_id="r1"))
     model.apply(_tool("alpha", "read_file", {"path": "a.py"}, run_id="r1", tool_call_id="call-r"))
-    model.apply(_tool("alpha", "tasks_delegate", {"target_agent": "codex", "request": "passo"}, run_id="r1", tool_call_id="call-d"))
+    model.apply(_tool("alpha", "delegate_task", {"target_agent": "codex", "request": "passo"}, run_id="r1", tool_call_id="call-d"))
 
     model.apply(_delegation("dlg-1", tool_call_id="call-d", from_agent="alpha"))
     model.apply(_delegation("dlg-2", tool_call_id="call-d", from_agent="alpha"))

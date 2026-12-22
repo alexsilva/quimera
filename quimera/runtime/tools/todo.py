@@ -98,7 +98,11 @@ class TodoRegistry:
             return list(cls._todos.get(job_id, []))
 
 
-class TodoTools(ToolBase, tool_prefix="todo"):
+class TodoTools(
+    ToolBase,
+    tool_prefix="todo",
+    tool_public_methods=("write_todos", "list_todos"),
+):
     """Ferramentas de gerenciamento de todo list por job."""
 
     def __init__(self, config: ToolRuntimeConfig) -> None:
@@ -109,7 +113,7 @@ class TodoTools(ToolBase, tool_prefix="todo"):
         """Resolve o job_id corrente via variável de ambiente."""
         return resolve_current_job_id()
 
-    def todo_write(self, call: ToolCall) -> ToolResult:
+    def write_todos(self, call: ToolCall) -> ToolResult:
         """Cria ou atualiza itens na todo list do job corrente."""
         job_id = self._resolve_job_id()
         if job_id is None:
@@ -142,7 +146,7 @@ class TodoTools(ToolBase, tool_prefix="todo"):
         except Exception as exc:  # noqa: BLE001
             return ToolResult(ok=False, tool_name=call.name, error=str(exc))
 
-    def todo_list(self, call: ToolCall) -> ToolResult:
+    def list_todos(self, call: ToolCall) -> ToolResult:
         """Lista todos os itens do job corrente."""
         job_id = self._resolve_job_id()
         if job_id is None:
@@ -168,30 +172,30 @@ class TodoToolsValidator(ValidatableTool):
     _VALID_STATUSES = frozenset({"pending", "in_progress", "done", "cancelled"})
     _VALID_PRIORITIES = frozenset({"high", "medium", "low"})
 
-    def _validate_todo_write(self, call: ToolCall) -> None:
-        """Valida todo_write: lista não vazia com content e campos opcionais válidos."""
+    def _validate_write_todos(self, call: ToolCall) -> None:
+        """Valida write_todos: lista não vazia com content e campos opcionais válidos."""
         items = call.arguments.get("todos")
         if not isinstance(items, list) or not items:
-            raise ToolPolicyError("todo_write requer 'todos' como lista não vazia")
+            raise ToolPolicyError("write_todos requer 'todos' como lista não vazia")
         for i, item in enumerate(items):
             if not isinstance(item, dict):
-                raise ToolPolicyError(f"todo_write: item {i} deve ser um dicionário")
+                raise ToolPolicyError(f"write_todos: item {i} deve ser um dicionário")
             if not item.get("content"):
-                raise ToolPolicyError(f"todo_write: item {i} requer 'content' não vazio")
+                raise ToolPolicyError(f"write_todos: item {i} requer 'content' não vazio")
             status = item.get("status")
             if status and status not in self._VALID_STATUSES:
-                raise ToolPolicyError(f"todo_write: status inválido '{status}' em item {i}")
+                raise ToolPolicyError(f"write_todos: status inválido '{status}' em item {i}")
             priority = item.get("priority")
             if priority and priority not in self._VALID_PRIORITIES:
-                raise ToolPolicyError(f"todo_write: priority inválida '{priority}' em item {i}")
+                raise ToolPolicyError(f"write_todos: priority inválida '{priority}' em item {i}")
 
-    def _validate_todo_list(self, call: ToolCall) -> None:
-        """todo_list não exige argumentos."""
+    def _validate_list_todos(self, call: ToolCall) -> None:
+        """list_todos não exige argumentos."""
 
 
 _TODO_TOOL_NAMES = [
-    "todo_write",
-    "todo_list",
+    "write_todos",
+    "list_todos",
 ]
 
 

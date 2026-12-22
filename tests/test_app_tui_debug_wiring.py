@@ -1,4 +1,4 @@
-"""Wiring de ``--debug`` com a TUI: audit de render ligado e tui_screenshot exposta."""
+"""Wiring de ``--debug`` com a TUI: audit de render ligado e capture_tui_screenshot exposta."""
 from __future__ import annotations
 
 import os
@@ -127,15 +127,15 @@ def test_debug_attaches_events_only_audit_logger_to_the_tui_renderer(make_app):
     assert "tui_resize" in audit.events_path.read_text(encoding="utf-8")
 
 
-def test_debug_exposes_tui_screenshot_and_points_the_prompt_at_it(make_app):
+def test_debug_exposes_capture_tui_screenshot_and_points_the_prompt_at_it(make_app):
     renderer = _ScreenshotRenderer()
     app = make_app(renderer, debug=True)
 
     executor = app.tool_executor
-    assert executor.is_tui_screenshot_available() is True
-    assert "tui_screenshot" in {s["function"]["name"] for s in resolve_tool_schemas(executor)}
+    assert executor.is_capture_tui_screenshot_available() is True
+    assert "capture_tui_screenshot" in {s["function"]["name"] for s in resolve_tool_schemas(executor)}
 
-    result = executor.execute(ToolCall(name="tui_screenshot", arguments={"filename": "boot"}))
+    result = executor.execute(ToolCall(name="capture_tui_screenshot", arguments={"filename": "boot"}))
     assert result.ok is True, result.error
     screenshots_dir = app.session_paths.render_screenshots_dir
     assert result.data["path"] == str(screenshots_dir / "boot.svg")
@@ -144,10 +144,10 @@ def test_debug_exposes_tui_screenshot_and_points_the_prompt_at_it(make_app):
 
     state = app.prompt_builder.session_state
     assert state["render_debug_active"] is True
-    assert state["tui_screenshot_available"] is True
+    assert state["capture_tui_screenshot_available"] is True
     assert state["render_screenshots_dir"] == str(screenshots_dir)
     assert "render_ansi_path" not in state
-    assert "tui_screenshot" in app.prompt_builder.build(
+    assert "capture_tui_screenshot" in app.prompt_builder.build(
         agent="codex", history=[{"role": "human", "content": "olhe a tela"}]
     )
 
@@ -157,12 +157,12 @@ def test_without_debug_the_tool_stays_hidden_and_no_audit_is_attached(make_app):
     app = make_app(renderer, debug=False)
 
     assert renderer.audit_logger is None
-    assert app.tool_executor.is_tui_screenshot_available() is False
-    assert "tui_screenshot" not in {
+    assert app.tool_executor.is_capture_tui_screenshot_available() is False
+    assert "capture_tui_screenshot" not in {
         s["function"]["name"] for s in resolve_tool_schemas(app.tool_executor)
     }
     state = app.prompt_builder.session_state
-    assert state["tui_screenshot_available"] is False
+    assert state["capture_tui_screenshot_available"] is False
     assert state["render_screenshots_dir"] == ""
 
 
@@ -171,5 +171,5 @@ def test_debug_without_screenshot_capable_renderer_keeps_the_tool_hidden(make_ap
     app = make_app(renderer, debug=True)
 
     assert renderer.audit_logger is not None
-    assert app.tool_executor.is_tui_screenshot_available() is False
-    assert app.prompt_builder.session_state["tui_screenshot_available"] is False
+    assert app.tool_executor.is_capture_tui_screenshot_available() is False
+    assert app.prompt_builder.session_state["capture_tui_screenshot_available"] is False

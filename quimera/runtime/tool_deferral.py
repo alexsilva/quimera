@@ -4,7 +4,7 @@ O catálogo completo de tools custa dezenas de milhares de caracteres por
 requisição e degrada a seleção de ferramenta nos modelos de contexto curto.
 Com deferral ativo, o modelo recebe apenas o conjunto essencial com schema
 completo; as demais tools aparecem como um catálogo de uma linha dentro da
-descrição de ``tool_search`` e têm o schema entregue (e a tool habilitada)
+descrição de ``search_tools`` e têm o schema entregue (e a tool habilitada)
 quando o modelo pede.
 
 O deferral é filtro de apresentação, não fronteira de segurança: allowlist,
@@ -17,16 +17,16 @@ import re
 from copy import deepcopy
 from typing import Any, Iterable, Mapping
 
-TOOL_SEARCH_TOOL_NAME = "tool_search"
+TOOL_SEARCH_TOOL_NAME = "search_tools"
 TOOL_DEFERRAL_MODES = frozenset({"off", "api", "all"})
-# Chave do estado por conexão MCP com os nomes já habilitados via tool_search.
+# Chave do estado por conexão MCP com os nomes já habilitados via search_tools.
 DEFERRAL_STATE_KEY = "quimera_deferral_enabled"
 # Override por conexão MCP enviado no prelude autenticado ("on"/"off").
 DEFERRAL_OVERRIDE_STATE_KEY = "quimera_tool_deferral"
 
 # Conjunto essencial sempre exposto com schema completo. Cobre o ciclo básico
 # ler/buscar/editar/executar/perguntar; todo o resto é descoberto via
-# tool_search (tasks_*, jobs_*, git_*, browser_*, host_*, web_*, memória...).
+# search_tools (tools de task, job, git, browser, host, web, memória...).
 ESSENTIAL_TOOLS = frozenset({
     "read_file",
     "list_files",
@@ -91,7 +91,7 @@ def catalog_line(schema: Mapping[str, Any]) -> str:
     return f"- {name}: {first_sentence}" if first_sentence else f"- {name}"
 
 
-def _decorate_tool_search(search_schema: dict, deferred: list[dict]) -> dict:
+def _decorate_search_tools(search_schema: dict, deferred: list[dict]) -> dict:
     decorated = deepcopy(search_schema)
     catalog = "\n".join(catalog_line(schema) for schema in deferred)
     function = decorated.setdefault("function", {})
@@ -106,9 +106,9 @@ def build_exposed_schemas(
     schemas: list[dict],
     enabled_names: Iterable[str] | None,
 ) -> list[dict]:
-    """Visão exposta ao modelo: essenciais + habilitadas + tool_search com catálogo.
+    """Visão exposta ao modelo: essenciais + habilitadas + search_tools com catálogo.
 
-    Se ``tool_search`` não estiver no catálogo resolvido (removida por
+    Se ``search_tools`` não estiver no catálogo resolvido (removida por
     allowlist/denylist), não há caminho de descoberta e o deferral é
     desativado devolvendo os schemas intactos.
     """
@@ -132,7 +132,7 @@ def build_exposed_schemas(
         else:
             deferred.append(schema)
     if deferred:
-        exposed.append(_decorate_tool_search(search_schema, deferred))
+        exposed.append(_decorate_search_tools(search_schema, deferred))
     return exposed
 
 
@@ -159,7 +159,7 @@ def match_deferred_schemas(
     query: str | None = None,
     max_results: int = TOOL_SEARCH_DEFAULT_RESULTS,
 ) -> dict[str, list]:
-    """Resolve o pedido de tool_search contra o catálogo completo.
+    """Resolve o pedido de search_tools contra o catálogo completo.
 
     Retorna dict com:
       - ``matched``: schemas completos encontrados (habilitados + já expostos)

@@ -33,30 +33,30 @@ def test_browser_validator_accepts_local_file_inside_workspace(tmp_path: Path):
     page.write_text("<h1>ok</h1>", encoding="utf-8")
     validator = BrowserToolValidator(_config(tmp_path))
 
-    validator.validate(ToolCall("browser_start", {"url": page.as_uri()}))
+    validator.validate(ToolCall("start_browser", {"url": page.as_uri()}))
 
 
 def test_browser_validator_rejects_local_file_outside_workspace(tmp_path: Path):
     validator = BrowserToolValidator(_config(tmp_path))
 
     with pytest.raises(ToolPolicyError, match="fora da workspace"):
-        validator.validate(ToolCall("browser_start", {"url": Path("/tmp/outside.html").as_uri()}))
+        validator.validate(ToolCall("start_browser", {"url": Path("/tmp/outside.html").as_uri()}))
 
 
 def test_browser_validator_requires_click_target(tmp_path: Path):
     validator = BrowserToolValidator(_config(tmp_path))
 
     with pytest.raises(ToolPolicyError, match="selector.*x.*y"):
-        validator.validate(ToolCall("browser_click", {"session_id": "abc"}))
+        validator.validate(ToolCall("click_element", {"session_id": "abc"}))
 
 
-def test_browser_screenshot_path_is_confined_to_workspace(tmp_path: Path):
+def test_capture_page_screenshot_path_is_confined_to_workspace(tmp_path: Path):
     validator = BrowserToolValidator(_config(tmp_path))
 
     with pytest.raises(ToolPolicyError, match="Screenshot fora do diretório de artefatos"):
         validator.validate(
             ToolCall(
-                "browser_screenshot",
+                "capture_page_screenshot",
                 {"session_id": "abc", "path": "../../outside.png"},
             )
         )
@@ -115,7 +115,7 @@ class _FakeChromium:
         ),
     ],
 )
-def test_browser_start_visible_window_does_not_freeze_viewport(args, launch_flags, context_options):
+def test_start_browser_visible_window_does_not_freeze_viewport(args, launch_flags, context_options):
     """Com janela visível, a página acompanha o redimensionamento da janela."""
     chromium = _FakeChromium()
     playwright = type("FakePlaywright", (), {"chromium": chromium})()
@@ -128,7 +128,7 @@ def test_browser_start_visible_window_does_not_freeze_viewport(args, launch_flag
     assert started["viewport"] == {"width": 1272, "height": 635}
 
 
-def test_browser_screenshot_custom_path_stays_inside_session(tmp_path: Path, monkeypatch):
+def test_capture_page_screenshot_custom_path_stays_inside_session(tmp_path: Path, monkeypatch):
     tool = BrowserTool(_config(tmp_path))
 
     def execute_screenshot(call, operation, timeout_seconds=30):
@@ -138,9 +138,9 @@ def test_browser_screenshot_custom_path_stays_inside_session(tmp_path: Path, mon
         return ToolResult(ok=True, tool_name=call.name)
 
     monkeypatch.setattr(tool, "_execute", execute_screenshot)
-    result = tool.browser_screenshot(
+    result = tool.capture_page_screenshot(
         ToolCall(
-            "browser_screenshot",
+            "capture_page_screenshot",
             {"session_id": "session-123", "path": "reports/home.png"},
         )
     )
@@ -157,7 +157,7 @@ def test_browser_screenshot_custom_path_stays_inside_session(tmp_path: Path, mon
     tool.shutdown()
 
 
-def test_browser_screenshot_includes_native_mcp_image(tmp_path: Path, monkeypatch):
+def test_capture_page_screenshot_includes_native_mcp_image(tmp_path: Path, monkeypatch):
     tool = BrowserTool(_config(tmp_path))
     image_bytes = b"\x89PNG\r\n\x1a\nimage"
 
@@ -168,8 +168,8 @@ def test_browser_screenshot_includes_native_mcp_image(tmp_path: Path, monkeypatc
         return ToolResult(ok=True, tool_name=call.name, data={"bytes": len(image_bytes)})
 
     monkeypatch.setattr(tool, "_execute", execute_screenshot)
-    result = tool.browser_screenshot(
-        ToolCall("browser_screenshot", {"session_id": "abc", "path": "shot.png"})
+    result = tool.capture_page_screenshot(
+        ToolCall("capture_page_screenshot", {"session_id": "abc", "path": "shot.png"})
     )
 
     assert result.ok is True
@@ -182,7 +182,7 @@ def test_browser_screenshot_includes_native_mcp_image(tmp_path: Path, monkeypatc
     tool.shutdown()
 
 
-def test_browser_screenshot_omits_oversized_inline_image(tmp_path: Path, monkeypatch):
+def test_capture_page_screenshot_omits_oversized_inline_image(tmp_path: Path, monkeypatch):
     tool = BrowserTool(_config(tmp_path))
     monkeypatch.setattr(tool, "max_inline_screenshot_bytes", 3)
 
@@ -193,8 +193,8 @@ def test_browser_screenshot_omits_oversized_inline_image(tmp_path: Path, monkeyp
         return ToolResult(ok=True, tool_name=call.name)
 
     monkeypatch.setattr(tool, "_execute", execute_screenshot)
-    result = tool.browser_screenshot(
-        ToolCall("browser_screenshot", {"session_id": "abc", "path": "shot.jpg"})
+    result = tool.capture_page_screenshot(
+        ToolCall("capture_page_screenshot", {"session_id": "abc", "path": "shot.jpg"})
     )
 
     assert result.ok is True
@@ -316,9 +316,9 @@ def test_browser_tool_end_to_end_with_dom_console_and_screenshot(tmp_path: Path)
     tool = BrowserTool(_config(tmp_path))
     session_id = None
     try:
-        started = tool.browser_start(
+        started = tool.start_browser(
             ToolCall(
-                "browser_start",
+                "start_browser",
                 {"url": page.as_uri(), "width": 800, "height": 600},
             )
         )
@@ -326,16 +326,16 @@ def test_browser_tool_end_to_end_with_dom_console_and_screenshot(tmp_path: Path)
         session_id = started.data["session_id"]
         assert started.data["title"] == "Browser Test"
 
-        snapshot = tool.browser_snapshot(
-            ToolCall("browser_snapshot", {"session_id": session_id})
+        snapshot = tool.get_page_snapshot(
+            ToolCall("get_page_snapshot", {"session_id": session_id})
         )
         assert snapshot.ok, snapshot.error
         assert any(item["selector"] == "#go" for item in snapshot.data["elements"])
         assert any(item["tag"] == "canvas" for item in snapshot.data["elements"])
 
-        typed = tool.browser_type(
+        typed = tool.type_text(
             ToolCall(
-                "browser_type",
+                "type_text",
                 {
                     "session_id": session_id,
                     "selector": "#name",
@@ -347,14 +347,14 @@ def test_browser_tool_end_to_end_with_dom_console_and_screenshot(tmp_path: Path)
         assert typed.ok, typed.error
         assert typed.data["value"] == "Quimera"
 
-        clicked = tool.browser_click(
-            ToolCall("browser_click", {"session_id": session_id, "selector": "#go"})
+        clicked = tool.click_element(
+            ToolCall("click_element", {"session_id": session_id, "selector": "#go"})
         )
         assert clicked.ok, clicked.error
 
-        evaluated = tool.browser_evaluate(
+        evaluated = tool.evaluate_javascript(
             ToolCall(
-                "browser_evaluate",
+                "evaluate_javascript",
                 {
                     "session_id": session_id,
                     "expression": "() => ({clicked: window.clicked, value: document.querySelector('#name').value})",
@@ -364,17 +364,17 @@ def test_browser_tool_end_to_end_with_dom_console_and_screenshot(tmp_path: Path)
         assert evaluated.ok, evaluated.error
         assert evaluated.data["value"] == {"clicked": True, "value": "Quimera"}
 
-        console = tool.browser_console(
-            ToolCall("browser_console", {"session_id": session_id, "limit": 20})
+        console = tool.read_console_logs(
+            ToolCall("read_console_logs", {"session_id": session_id, "limit": 20})
         )
         assert console.ok, console.error
         texts = [event.get("text") for event in console.data["events"]]
         assert "ready" in texts
         assert "clicked" in texts
 
-        screenshot = tool.browser_screenshot(
+        screenshot = tool.capture_page_screenshot(
             ToolCall(
-                "browser_screenshot",
+                "capture_page_screenshot",
                 {"session_id": session_id, "path": "test.png"},
             )
         )
@@ -385,6 +385,6 @@ def test_browser_tool_end_to_end_with_dom_console_and_screenshot(tmp_path: Path)
         assert output.parent.name == session_id
     finally:
         if session_id:
-            tool.browser_close(ToolCall("browser_close", {"session_id": session_id}))
+            tool.close_browser(ToolCall("close_browser", {"session_id": session_id}))
         tool.shutdown()
         tool.shutdown()

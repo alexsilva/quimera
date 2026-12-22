@@ -313,12 +313,12 @@ class WorkflowCoordinator:
             paused = self._repo.adopt(
                 workflow.id,
                 job_id,
-                pause_reason="recuperado apos reinicio; retome com workflows_control resume",
+                pause_reason="recuperado apos reinicio; retome com control_workflow resume",
             )
             if paused:
                 self._notify(
                     f"[workflow {workflow.id}] recuperado apos reinicio e pausado; "
-                    "retome com workflows_control (resume)."
+                    "retome com control_workflow (resume)."
                 )
             recovered.append(self._repo.get(workflow.id))
         return recovered

@@ -68,8 +68,8 @@ def test_renderer_turn_summary_prefers_elapsed_over_sum():
             "runtime": "cli",
             "elapsed_ms": 10_000,
             "tools": [
-                {"tool": "tasks_delegate", "status": "ok", "duration_ms": 10_000},
-                {"tool": "tasks_delegate", "status": "ok", "duration_ms": 10_000},
+                {"tool": "delegate_task", "status": "ok", "duration_ms": 10_000},
+                {"tool": "delegate_task", "status": "ok", "duration_ms": 10_000},
             ],
         },
     )
@@ -132,8 +132,8 @@ def test_presenter_sends_elapsed_ms_to_renderer(monkeypatch):
     renderer = Mock()
     presenter = SpyOutputPresenter(renderer, Visibility.SUMMARY)
     presenter.set_turn_runtime("openai")
-    presenter.record_tool_call("tasks_delegate", {"agent": "codex"}, "call-1")
-    presenter.record_tool_call("tasks_delegate", {"agent": "gemini"}, "call-2")
+    presenter.record_tool_call("delegate_task", {"agent": "codex"}, "call-1")
+    presenter.record_tool_call("delegate_task", {"agent": "gemini"}, "call-2")
     now[0] = 10.0
 
     presenter.finalize_turn("claude", render_summary=True)
@@ -206,7 +206,7 @@ def _live_mcp_card_text(tool_total: int, ok_count: int, err_count: int) -> str:
                 "style": "cyan",
                 "theme": "chat",
                 "transport": "mcp_http",
-                "tools": ["⚒ git_status"],
+                "tools": ["⚒ get_git_status"],
                 "tool_total": tool_total,
                 "tool_ok_count": ok_count,
                 "tool_err_count": err_count,
@@ -240,18 +240,18 @@ def test_live_mcp_card_shows_failures_like_footer():
 
 @pytest.mark.parametrize(
     "tool_name",
-    ["tasks_delegate", "tasks_create", "workflows_start", "workflows_replan", "mcp__quimera__tasks_delegate"],
+    ["delegate_task", "create_task", "start_workflow", "replan_workflow", "mcp__quimera__delegate_task"],
 )
 def test_delegation_tools_classify_as_delegation(tool_name):
     assert classify_tool_activity(tool_name) is ToolActivityCategory.DELEGATION
 
 
-def test_workflows_create_is_not_delegation():
-    assert classify_tool_activity("workflows_create") is ToolActivityCategory.EXECUTION
+def test_create_workflow_is_not_delegation():
+    assert classify_tool_activity("create_workflow") is ToolActivityCategory.EXECUTION
 
 
 def test_count_tool_activities_counts_delegations():
-    counts = count_tool_activities([{"tool": "tasks_delegate"}, {"tool": "tasks_delegate"}, {"tool": "read_file"}])
+    counts = count_tool_activities([{"tool": "delegate_task"}, {"tool": "delegate_task"}, {"tool": "read_file"}])
 
     assert counts == {"delegation": 2, "inspection": 1}
 
@@ -261,7 +261,7 @@ def _mcp_tool(model: TextualFeedModel, msg_id: str, *, preview: bool, finish_ms:
     if preview:
         model.apply(TextualUiEvent(
             "tool_preview",
-            {**common, "content": "⚒ tasks_delegate", "mcp_msg_id": msg_id},
+            {**common, "content": "⚒ delegate_task", "mcp_msg_id": msg_id},
             agent="claude-fable",
         ))
     if finish_ms is not None:
@@ -270,7 +270,7 @@ def _mcp_tool(model: TextualFeedModel, msg_id: str, *, preview: bool, finish_ms:
             {
                 **common,
                 "msg_id": msg_id,
-                "tool_name": "tasks_delegate",
+                "tool_name": "delegate_task",
                 "status": "finished",
                 "duration_ms": finish_ms,
             },

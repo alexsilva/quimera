@@ -82,11 +82,11 @@ _EDIT_TOOLS = frozenset({
 _REMOVE_TOOLS = frozenset({"remove_file", "rm"})
 _SEARCH_TOOLS = frozenset({"grep", "grep_search", "search", "search_files", "find_in_files", "rg"})
 _LIST_TOOLS = frozenset({"glob", "find_files", "list_files", "ls"})
-_WEB_SEARCH_TOOLS = frozenset({"websearch", "web_search", "search_web", "brave_search", "google"})
-_URL_TOOLS = frozenset({"webfetch", "web_fetch", "fetch", "http_get", "curl", "http_request", "browser_navigate"})
+_WEB_SEARCH_TOOLS = frozenset({"websearch", "search_web", "brave_search", "google"})
+_URL_TOOLS = frozenset({"webfetch", "fetch_webpage", "fetch", "http_get", "curl", "send_http_request", "navigate_browser"})
 _GIT_TOOLS = frozenset({
-    "git_status", "git_diff", "git_log", "git_branch", "git_add",
-    "git_commit", "git_checkout", "git_push", "git_fetch",
+    "get_git_status", "get_git_diff", "get_git_log", "list_git_branches", "stage_git_files",
+    "create_git_commit", "checkout_git_branch", "push_git_commits", "fetch_git_remote",
 })
 _CLI_DELEGATION_TOOLS = frozenset({"task", "agent", "delegate"})
 
@@ -362,8 +362,21 @@ def _paths(value: object) -> str:
     return str(value) if _scalar(value) else ""
 
 
+_GIT_SUBCOMMANDS = {
+    "get_git_status": "status",
+    "get_git_log": "log",
+    "get_git_diff": "diff",
+    "list_git_branches": "branch",
+    "fetch_git_remote": "fetch",
+    "stage_git_files": "add",
+    "create_git_commit": "commit",
+    "checkout_git_branch": "checkout",
+    "push_git_commits": "push",
+}
+
+
 def _git_subject(tool: str, args: Mapping[str, Any]) -> str:
-    subcommand = tool[len("git_"):]
+    subcommand = _GIT_SUBCOMMANDS.get(tool, tool[len("git_"):] if tool.startswith("git_") else tool)
     extra: list[str] = []
     if subcommand == "add":
         extra.append(_paths(args.get("paths")))
@@ -429,16 +442,16 @@ def _family_subject(tool: str, args: Mapping[str, Any]) -> tuple[str, str] | Non
         return ("abrir", url) if url else None
     if tool in _GIT_TOOLS:
         return "git", _git_subject(tool, args)
-    if tool == "tasks_delegate":
+    if tool == "delegate_task":
         target = _first(args, ("target_agent",))
         if not target:
             return None
         request = _first_line(args.get("request"), _DELEGATION_REQUEST_MAX)
         return "delegar", target + (f" · {request}" if request else "")
-    if tool == "tasks_create":
+    if tool == "create_task":
         what = _first(args, ("description", "title", "task"))
         return ("delegar", what) if what else None
-    if tool in {"workflows_start", "workflows_replan"}:
+    if tool in {"start_workflow", "replan_workflow"}:
         workflow = _first(args, ("workflow_id", "name"))
         return ("delegar", workflow) if workflow else None
     if tool in _CLI_DELEGATION_TOOLS:

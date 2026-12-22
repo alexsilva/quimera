@@ -22,8 +22,8 @@ _REQUIRES_FIELD_REJECTS = [
     pytest.param("read_file", {"path": "../../etc/passwd"}, "Path fora da workspace", id="read-file-fora-workspace"),
     pytest.param("remove_file", {}, "requer 'path'", id="remove-file-sem-path"),
     pytest.param("write_file", {"path": "test.txt"}, "requer 'content'", id="write-file-sem-content"),
-    pytest.param("todo_write", {}, "lista não vazia", id="todo-sem-todos"),
-    pytest.param("todo_write", {"todos": []}, "lista não vazia", id="todo-todos-vazio"),
+    pytest.param("write_todos", {}, "lista não vazia", id="todo-sem-todos"),
+    pytest.param("write_todos", {"todos": []}, "lista não vazia", id="todo-todos-vazio"),
 ]
 
 
@@ -66,7 +66,7 @@ def test_policy_path_prefix_sibling_outside_workspace(tmp_path):
 def test_policy_requires_approval(policy):
     assert policy.requires_approval(ToolCall(name="write_file", arguments={})) is True
     assert policy.requires_approval(ToolCall(name="apply_patch", arguments={})) is True
-    assert policy.requires_approval(ToolCall(name="tasks_create", arguments={})) is True
+    assert policy.requires_approval(ToolCall(name="create_task", arguments={})) is True
     assert policy.requires_approval(ToolCall(name="read_file", arguments={})) is False
 
 
@@ -85,7 +85,7 @@ def test_tasks_uses_dedicated_creation_approval_flag(tmp_path):
     )
     policy = _make_policy(config)
 
-    assert policy.requires_approval(ToolCall(name="tasks_create", arguments={})) is False
+    assert policy.requires_approval(ToolCall(name="create_task", arguments={})) is False
 
 
 @pytest.mark.parametrize(
@@ -93,9 +93,9 @@ def test_tasks_uses_dedicated_creation_approval_flag(tmp_path):
     ["POST", "PUT", "PATCH", "DELETE"],
     ids=["post", "put", "patch", "delete"],
 )
-def test_policy_http_request_mutations_require_approval(policy, method):
+def test_policy_send_http_request_mutations_require_approval(policy, method):
     assert policy.requires_approval(
-        ToolCall(name="http_request", arguments={"url": "https://example.com", "method": method})
+        ToolCall(name="send_http_request", arguments={"url": "https://example.com", "method": method})
     ) is True
 
 
@@ -104,21 +104,21 @@ def test_policy_http_request_mutations_require_approval(policy, method):
     ["GET", "HEAD"],
     ids=["get", "head"],
 )
-def test_policy_http_request_readonly_do_not_require_approval(policy, method):
+def test_policy_send_http_request_readonly_do_not_require_approval(policy, method):
     assert policy.requires_approval(
-        ToolCall(name="http_request", arguments={"url": "https://example.com", "method": method})
+        ToolCall(name="send_http_request", arguments={"url": "https://example.com", "method": method})
     ) is False
 
 
 def test_policy_other_validations(policy):
     """Cobre os caminhos de pass-through do validate."""
-    policy.validate(ToolCall(name="tasks_list", arguments={"job_id": 1}))
-    policy.validate(ToolCall(name="jobs_list", arguments={}))
-    policy.validate(ToolCall(name="jobs_get", arguments={}))
-    policy.validate(ToolCall(name="memory_retrieve", arguments={}))
-    policy.validate(ToolCall(name="todo_list", arguments={}))
+    policy.validate(ToolCall(name="list_tasks", arguments={"job_id": 1}))
+    policy.validate(ToolCall(name="list_jobs", arguments={}))
+    policy.validate(ToolCall(name="get_job", arguments={}))
+    policy.validate(ToolCall(name="retrieve_memory", arguments={}))
+    policy.validate(ToolCall(name="list_todos", arguments={}))
     policy.validate(
-        ToolCall(name="todo_write", arguments={"todos": [{"content": "task"}]})
+        ToolCall(name="write_todos", arguments={"todos": [{"content": "task"}]})
     )
 
 
@@ -129,7 +129,7 @@ def test_policy_disabled_tool_exceptions(policy):
             policy.validate(ToolCall(name=tool, arguments={}))
 
 
-# ── todo_write policy ─────────────────────────────────────────
+# ── write_todos policy ─────────────────────────────────────────
 
 _TODO_WRITE_INVALID = [
     pytest.param(["not a dict"], "deve ser um dicionário", id="item-nao-dict"),
@@ -140,16 +140,16 @@ _TODO_WRITE_INVALID = [
 
 
 @pytest.mark.parametrize(("todos", "match"), _TODO_WRITE_INVALID)
-def test_policy_todo_write_rejects_invalid_item(policy, todos, match):
+def test_policy_write_todos_rejects_invalid_item(policy, todos, match):
     with pytest.raises(ToolPolicyError, match=match):
-        policy.validate(ToolCall(name="todo_write", arguments={"todos": todos}))
+        policy.validate(ToolCall(name="write_todos", arguments={"todos": todos}))
 
 
-def test_policy_todo_write_valid(policy):
-    policy.validate(ToolCall(name="todo_write", arguments={"todos": [{"content": "task"}]}))
+def test_policy_write_todos_valid(policy):
+    policy.validate(ToolCall(name="write_todos", arguments={"todos": [{"content": "task"}]}))
 
 
-# ── web_fetch policy ──────────────────────────────────────────
+# ── fetch_webpage policy ──────────────────────────────────────────
 
 _WEB_FETCH_CASES = [
     pytest.param({"url": "https://example.com"}, None, id="accepts-url"),
@@ -158,9 +158,9 @@ _WEB_FETCH_CASES = [
 
 
 @pytest.mark.parametrize(("arguments", "match"), _WEB_FETCH_CASES)
-def test_policy_web_fetch(policy, config, arguments, match):
-    policy.register_tool_validator(["web_fetch"], WebToolValidator(config))
-    call = ToolCall(name="web_fetch", arguments=arguments)
+def test_policy_fetch_webpage(policy, config, arguments, match):
+    policy.register_tool_validator(["fetch_webpage"], WebToolValidator(config))
+    call = ToolCall(name="fetch_webpage", arguments=arguments)
     if match:
         with pytest.raises(ToolPolicyError, match=match):
             policy.validate(call)
@@ -208,12 +208,12 @@ def test_policy_requires_approval_for_replace_text_and_browser_mutators(policy):
     """replace_text e ações de browser mutantes devem passar por approval."""
     for tool_name in (
         "replace_text",
-        "browser_close",
-        "browser_click",
-        "browser_type",
-        "browser_evaluate",
-        "browser_navigate",
-        "git_fetch",
+        "close_browser",
+        "click_element",
+        "type_text",
+        "evaluate_javascript",
+        "navigate_browser",
+        "fetch_git_remote",
     ):
         assert policy.requires_approval(ToolCall(name=tool_name, arguments={})) is True
 
@@ -232,18 +232,18 @@ def test_policy_does_not_require_approval_for_read_tools(policy):
         "read_file",
         "list_files",
         "grep_search",
-        "tasks_list",
-        "jobs_list",
-        "jobs_get",
-        "memory_save",
-        "memory_retrieve",
-        "todo_list",
-        "todo_write",
-        "web_search",
-        "web_fetch",
-        "git_status",
-        "browser_status",
-        "browser_snapshot",
+        "list_tasks",
+        "list_jobs",
+        "get_job",
+        "save_memory",
+        "retrieve_memory",
+        "list_todos",
+        "write_todos",
+        "search_web",
+        "fetch_webpage",
+        "get_git_status",
+        "get_browser_status",
+        "get_page_snapshot",
         "ask_user",
         "update_shared_state",
         "list_agents",
@@ -269,39 +269,39 @@ def test_policy_check_path_permission_none_for_non_path_tools(policy):
 
 # ── memory / shared_state policy ──────────────────────────────
 
-def test_policy_memory_save_valid(policy):
+def test_policy_save_memory_valid(policy):
     policy.validate(
         ToolCall(
-            name="memory_save",
+            name="save_memory",
             arguments={"namespace": "workspace", "key": "summary", "value": {"text": "ok"}, "ttl_seconds": 60},
         )
     )
 
 
-def test_policy_memory_save_rejects_path_like_key(policy):
+def test_policy_save_memory_rejects_path_like_key(policy):
     with pytest.raises(ToolPolicyError, match="key não pode conter path"):
         policy.validate(
             ToolCall(
-                name="memory_save",
+                name="save_memory",
                 arguments={"namespace": "workspace", "key": "../secret", "value": {"text": "ok"}},
             )
         )
 
 
-def test_policy_memory_retrieve_rejects_invalid_tags(policy):
+def test_policy_retrieve_memory_rejects_invalid_tags(policy):
     with pytest.raises(ToolPolicyError, match="tags deve conter apenas strings não vazias"):
         policy.validate(
             ToolCall(
-                name="memory_retrieve",
+                name="retrieve_memory",
                 arguments={"tags": ["ok", ""]},
             )
         )
 
 
-def test_policy_memory_save_accepts_valid_tags(policy):
+def test_policy_save_memory_accepts_valid_tags(policy):
     policy.validate(
         ToolCall(
-            name="memory_save",
+            name="save_memory",
             arguments={"namespace": "rules", "key": "k", "value": {"v": 1}, "tags": ["git", "pdb"]},
         )
     )
@@ -316,11 +316,11 @@ _MEMORY_SAVE_INVALID_TAGS = [
 
 
 @pytest.mark.parametrize(("tags", "match"), _MEMORY_SAVE_INVALID_TAGS)
-def test_policy_memory_save_rejects_invalid_tags(policy, tags, match):
+def test_policy_save_memory_rejects_invalid_tags(policy, tags, match):
     with pytest.raises(ToolPolicyError, match=match):
         policy.validate(
             ToolCall(
-                name="memory_save",
+                name="save_memory",
                 arguments={"namespace": "rules", "key": "k", "value": {"v": 1}, "tags": tags},
             )
         )
@@ -332,9 +332,9 @@ def test_policy_update_shared_state_valid_payload_does_not_run_shell_validation(
     )
 
 
-def test_policy_memory_delete_requires_approval(policy):
+def test_policy_delete_memory_requires_approval(policy):
     assert policy.requires_approval(
-        ToolCall(name="memory_delete", arguments={"namespace": "workspace"})
+        ToolCall(name="delete_memory", arguments={"namespace": "workspace"})
     ) is True
 
 
@@ -495,11 +495,11 @@ _DELEGATE_INVALID = [
     ({"target_agent": "codex", "request": "faça algo", "steps": [{"target_agent": "opencode"}]}, r"steps\[0\].request"),
     ({"target_agent": "codex", "request": "faça algo", "steps": [{"target_agent": "  ", "request": "algo"}]}, r"steps\[0\].target_agent"),
     ({"target_agent": "codex", "request": "faça algo", "steps": [{"target_agent": "opencode", "request": ""}]}, r"steps\[0\].request"),
-    ({"target_agent": "codex", "request": "faça algo", "role": "worker"}, "delegate.role"),
-    ({"target_agent": "codex", "request": "faça algo", "access_list": ["diff", " "]}, r"delegate.access_list\[1\]"),
-    ({"target_agent": "codex", "request": "faça algo", "steps": [{"target_agent": "claude", "request": "revise", "role": "worker"}]}, r"delegate.steps\[0\].role"),
-    ({"target_agent": "codex", "request": "faça algo", "steps": [{"target_agent": "claude", "request": "revise", "access_list": "diff"}]}, r"delegate.steps\[0\].access_list"),
-    ({"target_agent": "codex", "request": "faça algo", "steps": [{"target_agent": "claude", "request": "revise", "access_list": ["diff", "  "]}]}, r"delegate.steps\[0\].access_list\[1\]"),
+    ({"target_agent": "codex", "request": "faça algo", "role": "worker"}, "delegate_task.role"),
+    ({"target_agent": "codex", "request": "faça algo", "access_list": ["diff", " "]}, r"delegate_task.access_list\[1\]"),
+    ({"target_agent": "codex", "request": "faça algo", "steps": [{"target_agent": "claude", "request": "revise", "role": "worker"}]}, r"delegate_task.steps\[0\].role"),
+    ({"target_agent": "codex", "request": "faça algo", "steps": [{"target_agent": "claude", "request": "revise", "access_list": "diff"}]}, r"delegate_task.steps\[0\].access_list"),
+    ({"target_agent": "codex", "request": "faça algo", "steps": [{"target_agent": "claude", "request": "revise", "access_list": ["diff", "  "]}]}, r"delegate_task.steps\[0\].access_list\[1\]"),
     ({"target_agent": "codex", "request": "faça algo", "steps": [{"target_agent": "opencode", "request": "passo 1"}, {"target_agent": "opencode"}]}, r"steps\[1\].request"),
 ]
 
@@ -507,26 +507,26 @@ _DELEGATE_INVALID = [
 @pytest.mark.parametrize("arguments", _DELEGATE_VALID)
 def test_policy_delegate_accepts_valid_payload(policy, arguments):
     """delegate com payload válido (mínimo, steps e role/access_list) passa."""
-    policy.validate(ToolCall(name="tasks_delegate", arguments=arguments))
+    policy.validate(ToolCall(name="delegate_task", arguments=arguments))
 
 
 @pytest.mark.parametrize(("arguments", "match"), _DELEGATE_INVALID)
 def test_policy_delegate_rejects_invalid_payload(policy, arguments, match):
     """delegate com payload inválido é rejeitado com a mensagem esperada."""
     with pytest.raises(ToolPolicyError, match=match):
-        policy.validate(ToolCall(name="tasks_delegate", arguments=arguments))
+        policy.validate(ToolCall(name="delegate_task", arguments=arguments))
 
 
 def test_policy_delegate_blocked_tools(policy):
     """delegate é bloqueado quando na lista blocked_tools."""
-    policy.blocked_tools = ["tasks_delegate"]
-    call = ToolCall(name="tasks_delegate", arguments={"target_agent": "codex", "request": "x"})
+    policy.blocked_tools = ["delegate_task"]
+    call = ToolCall(name="delegate_task", arguments={"target_agent": "codex", "request": "x"})
     with pytest.raises(ToolPolicyError, match="bloqueada pelo modo de execução ativo"):
         policy.validate(call)
 
 
 def test_policy_delegate_requires_approval(policy):
-    assert policy.requires_approval(ToolCall(name="tasks_delegate", arguments={})) is True
+    assert policy.requires_approval(ToolCall(name="delegate_task", arguments={})) is True
 
 
 def test_policy_blocked_tools(policy):

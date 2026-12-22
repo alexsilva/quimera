@@ -46,14 +46,14 @@ from quimera.ui.textual.cell_widths import EMOJI_NARROW_VERSION
         (build_tool_line("exec_command", {"cmd": "git status"}, status="ok", duration_ms=300),
          "✓ ⌕ git status · 300ms"),
         (build_tool_line("read_file", {"path": "quimera/app.py"}), "⌕ ler quimera/app.py"),
-        (build_tool_line("mcp__quimera__tasks_delegate",
+        (build_tool_line("mcp__quimera__delegate_task",
                          {"target_agent": "codex-gpt-5-6", "request": "Revise o módulo X\n..."}),
          "⇄ delegar codex-gpt-5-6 · Revise o módulo X"),
         (build_tool_line("Edit", {"file_path": "a.py"}, status="ok", duration_ms=50), "✓ ✎ editar a.py · 50ms"),
         (build_tool_line("python_tool", {"token": "abcdef", "path": "x"}), "$ python_tool x ab****ef"),
-        (build_tool_line("ToolSearch", {"query": "select:mcp__quimera__tui_screenshot", "max_results": 1},
+        (build_tool_line("ToolSearch", {"query": "select:mcp__quimera__capture_tui_screenshot", "max_results": 1},
                          status="ok", duration_ms=202),
-         "✓ $ toolsearch select:mcp__quimera__tui_screenshot 1 · 202ms"),
+         "✓ $ toolsearch select:mcp__quimera__capture_tui_screenshot 1 · 202ms"),
         (build_tool_line("exec_command", {"cmd": "python3 script.py"}), "$ python3 script.py"),
         (build_tool_line("read_file", {"path": "a"}, transport="mcp_http", status="ok", duration_ms=10),
          "✓ ⌕ ler a · 10ms"),
@@ -98,18 +98,18 @@ def test_running_line_omits_duration_and_validation_shows_tail() -> None:
         ("Glob", {"pattern": "**/*.py"}, "listar", "**/*.py"),
         ("list_files", {"directory": "quimera"}, "listar", "quimera"),
         ("WebSearch", {"query": "rich cells"}, "pesquisar", '"rich cells"'),
-        ("web_search", {"q": "x"}, "pesquisar", '"x"'),
+        ("search_web", {"q": "x"}, "pesquisar", '"x"'),
         ("WebFetch", {"url": "https://a.b"}, "abrir", "https://a.b"),
-        ("browser_navigate", {"uri": "https://c.d"}, "abrir", "https://c.d"),
-        ("git_status", {}, "git", "status"),
-        ("git_add", {"paths": ["quimera/x.py", "tests/y.py"]}, "git", "add quimera/x.py tests/y.py"),
-        ("git_commit", {"message": "mensagem\n\ncorpo"}, "git", 'commit "mensagem"'),
-        ("git_checkout", {"branch": "dev"}, "git", "checkout dev"),
-        ("git_push", {"remote": "origin", "branch": "dev"}, "git", "push origin dev"),
-        ("git_diff", {"path": "a.py"}, "git", "diff a.py"),
-        ("tasks_delegate", {"target_agent": "claude-opus"}, "delegar", "claude-opus"),
-        ("tasks_create", {"description": "Revisar X"}, "delegar", "Revisar X"),
-        ("workflows_start", {"workflow_id": "wf-1"}, "delegar", "wf-1"),
+        ("navigate_browser", {"uri": "https://c.d"}, "abrir", "https://c.d"),
+        ("get_git_status", {}, "git", "status"),
+        ("stage_git_files", {"paths": ["quimera/x.py", "tests/y.py"]}, "git", "add quimera/x.py tests/y.py"),
+        ("create_git_commit", {"message": "mensagem\n\ncorpo"}, "git", 'commit "mensagem"'),
+        ("checkout_git_branch", {"branch": "dev"}, "git", "checkout dev"),
+        ("push_git_commits", {"remote": "origin", "branch": "dev"}, "git", "push origin dev"),
+        ("get_git_diff", {"path": "a.py"}, "git", "diff a.py"),
+        ("delegate_task", {"target_agent": "claude-opus"}, "delegar", "claude-opus"),
+        ("create_task", {"description": "Revisar X"}, "delegar", "Revisar X"),
+        ("start_workflow", {"workflow_id": "wf-1"}, "delegar", "wf-1"),
         ("Task", {"description": "Explorar", "prompt": "longo"}, "delegar", "Explorar"),
         ("agent", {"subagent_type": "Explore"}, "delegar", "Explore"),
         ("write_stdin", {"session_id": "s", "chars": "y"}, "", "session=s 'y'"),
@@ -123,7 +123,7 @@ def test_verb_and_subject_by_family(tool: str, args: dict, verb: str, subject: s
 
 
 def test_delegation_request_first_line_is_capped() -> None:
-    line = build_tool_line("tasks_delegate", {"target_agent": "a", "request": "x" * 200})
+    line = build_tool_line("delegate_task", {"target_agent": "a", "request": "x" * 200})
     assert line.subject == "a · " + "x" * 80 + "…"
 
 
@@ -143,7 +143,7 @@ def test_unknown_rule_prefers_known_keys_and_redacts() -> None:
     assert build_tool_line("custom", {"password": "hunter22"}).subject == "hu****22"
     # Variações de caixa, hífen e prefixo também são mascaradas.
     leaky = build_tool_line(
-        "tasks_list", {"query": "x", "access_token": "abcdefghij", "API-Key": "zzzzzzzz", "Client_Secret": "s3cr3tvalue"}
+        "list_tasks", {"query": "x", "access_token": "abcdefghij", "API-Key": "zzzzzzzz", "Client_Secret": "s3cr3tvalue"}
     )
     assert leaky.subject == "x ab****ij zz****zz +1 args"
     assert "s3cr3tvalue" not in leaky.to_text()
@@ -312,11 +312,11 @@ def test_glyphs_are_single_cell_and_not_emoji_presentation(glyph: str) -> None:
         ("Edit", None, ToolActivityCategory.MODIFICATION),
         ("WebSearch", None, ToolActivityCategory.RESEARCH),
         ("Task", None, ToolActivityCategory.DELEGATION),
-        ("git_status", None, ToolActivityCategory.INSPECTION),
-        ("git_commit", None, ToolActivityCategory.VERSION_CONTROL),
-        ("mcp__quimera__todo_write", None, ToolActivityCategory.MODIFICATION),
-        ("browser_navigate", None, ToolActivityCategory.RESEARCH),
-        ("host_memory", None, ToolActivityCategory.INSPECTION),
+        ("get_git_status", None, ToolActivityCategory.INSPECTION),
+        ("create_git_commit", None, ToolActivityCategory.VERSION_CONTROL),
+        ("mcp__quimera__write_todos", None, ToolActivityCategory.MODIFICATION),
+        ("navigate_browser", None, ToolActivityCategory.RESEARCH),
+        ("get_host_memory", None, ToolActivityCategory.INSPECTION),
     ],
 )
 def test_classifier_native_cli_names(tool: str, args: dict | None, expected: ToolActivityCategory) -> None:
@@ -324,15 +324,15 @@ def test_classifier_native_cli_names(tool: str, args: dict | None, expected: Too
 
 
 def test_classifier_keeps_previous_sets() -> None:
-    assert {"read_file", "list_files", "grep_search", "git_status", "git_diff", "git_log",
-            "git_branch", "browser_status", "browser_network", "tui_screenshot"} <= INSPECTION_TOOLS
+    assert {"read_file", "list_files", "grep_search", "get_git_status", "get_git_diff", "get_git_log",
+            "list_git_branches", "get_browser_status", "read_network_requests", "capture_tui_screenshot"} <= INSPECTION_TOOLS
     assert {"apply_patch", "write_file", "remove_file"} <= MODIFICATION_TOOLS
-    assert {"git_add", "git_commit", "git_checkout", "git_push", "git_fetch"} == VERSION_CONTROL_TOOLS
-    assert {"web_search", "web_fetch", "browser_start", "browser_open",
-            "browser_click", "browser_screenshot"} <= RESEARCH_TOOLS
-    assert {"tasks_delegate", "tasks_create", "workflows_start", "workflows_replan"} <= DELEGATION_TOOLS
+    assert {"stage_git_files", "create_git_commit", "checkout_git_branch", "push_git_commits", "fetch_git_remote"} == VERSION_CONTROL_TOOLS
+    assert {"search_web", "fetch_webpage", "start_browser", "browser_open",
+            "click_element", "capture_page_screenshot"} <= RESEARCH_TOOLS
+    assert {"delegate_task", "create_task", "start_workflow", "replan_workflow"} <= DELEGATION_TOOLS
     assert {"exec_command", "run_shell", "exec_session", "run_command", "shell"} <= COMMAND_TOOLS
-    assert "workflows_create" not in DELEGATION_TOOLS
+    assert "create_workflow" not in DELEGATION_TOOLS
 
 
 def test_tool_sets_are_disjoint() -> None:

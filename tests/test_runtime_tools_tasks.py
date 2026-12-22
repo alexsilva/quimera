@@ -29,7 +29,7 @@ def job_tools(config):
     return JobTools(config)
 
 
-def test_tasks_creates_task_with_trusted_agent_and_monitor_receipt(tools):
+def test_create_tasks_task_with_trusted_agent_and_monitor_receipt(tools):
     """Cria task pelo callback canônico e informa como acompanhar o resultado."""
     calls = []
 
@@ -44,7 +44,7 @@ def test_tasks_creates_task_with_trusted_agent_and_monitor_receipt(tools):
 
     tools.set_create_task_fn(create_task)
     call = ToolCall(
-        name="tasks_create",
+        name="create_task",
         arguments={"description": "corrigir o parser"},
         metadata={
             "trusted_context": TrustedToolExecutionContext(
@@ -53,22 +53,22 @@ def test_tasks_creates_task_with_trusted_agent_and_monitor_receipt(tools):
         },
     )
 
-    result = tools.tasks_create(call)
+    result = tools.create_task(call)
 
     assert result.ok is True
     assert calls == [("corrigir o parser", "claude-sonnet")]
     assert json.loads(result.content) == result.data
     assert result.data["task_id"] == 17
     assert result.data["monitor_with"] == {
-        "tool": "tasks_list",
+        "tool": "list_tasks",
         "arguments": {"id": 17},
     }
 
 
 def test_tasks_returns_unavailable_without_application_binding(tools):
     """Não cria task fora de uma sessão ligada ao domínio da aplicação."""
-    result = tools.tasks_create(
-        ToolCall(name="tasks_create", arguments={"description": "executar testes"}),
+    result = tools.create_task(
+        ToolCall(name="create_task", arguments={"description": "executar testes"}),
     )
 
     assert result.ok is False
@@ -79,8 +79,8 @@ def test_tasks_rejects_missing_trusted_agent_identity(tools):
     """Não cria task sem identidade confiável do agente solicitante."""
     tools.set_create_task_fn(lambda *_args, **_kwargs: None)
 
-    result = tools.tasks_create(
-        ToolCall(name="tasks_create", arguments={"description": "executar testes"}),
+    result = tools.create_task(
+        ToolCall(name="create_task", arguments={"description": "executar testes"}),
     )
 
     assert result.ok is False
@@ -92,7 +92,7 @@ def test_tasks_validator_rejects_empty_description(config):
     validator = TaskToolsValidator(config)
 
     with pytest.raises(ToolPolicyError, match="description"):
-        validator.validate(ToolCall(name="tasks_create", arguments={"description": " "}))
+        validator.validate(ToolCall(name="create_task", arguments={"description": " "}))
 
 
 def test_resolve_job_id_env(job_tools):
@@ -123,54 +123,54 @@ def test_resolve_job_id_fallback(mock_list, job_tools):
 
 @patch("quimera.runtime.tools.tasks._list_tasks")
 def test_list_tasks_error(mock_list, tools, monkeypatch):
-    """Verifica que tasks_list trata exceção do banco (sem filtro cai no job atual)."""
+    """Verifica que list_tasks trata exceção do banco (sem filtro cai no job atual)."""
     monkeypatch.setenv("QUIMERA_CURRENT_JOB_ID", "7")
     mock_list.side_effect = Exception("Boom")
-    call = ToolCall(name="tasks_list", arguments={})
-    result = tools.tasks_list(call)
+    call = ToolCall(name="list_tasks", arguments={})
+    result = tools.list_tasks(call)
     assert result.ok is False
     assert "Boom" in result.error
 
 
 @patch("quimera.runtime.tools.tasks._list_jobs")
 def test_list_jobs_error(mock_list, job_tools):
-    """Verifica que jobs_list trata exceção do banco."""
+    """Verifica que list_jobs trata exceção do banco."""
     # Line 81-82 coverage
     mock_list.side_effect = Exception("Boom")
-    call = ToolCall(name="jobs_list", arguments={})
-    result = job_tools.jobs_list(call)
+    call = ToolCall(name="list_jobs", arguments={})
+    result = job_tools.list_jobs(call)
     assert result.ok is False
     assert "Boom" in result.error
 
 
 @patch("quimera.runtime.tools.tasks._get_job")
 def test_get_job_no_id(mock_get, job_tools):
-    """Verifica que jobs_get retorna erro quando job_id não é fornecido."""
+    """Verifica que get_job retorna erro quando job_id não é fornecido."""
     # Line 87 coverage
-    call = ToolCall(name="jobs_get", arguments={})
+    call = ToolCall(name="get_job", arguments={})
     with patch.dict(os.environ, {}, clear=True):
         with patch.object(job_tools, "_resolve_job_id", return_value=None):
-            result = job_tools.jobs_get(call)
+            result = job_tools.get_job(call)
             assert result.ok is False
             assert "job_id is required" in result.error
 
 
 @patch("quimera.runtime.tools.tasks._get_job")
 def test_get_job_error(mock_get, job_tools):
-    """Verifica que jobs_get trata exceção do banco."""
+    """Verifica que get_job trata exceção do banco."""
     # Line 91-92 coverage
     mock_get.side_effect = Exception("Boom")
-    call = ToolCall(name="jobs_get", arguments={"job_id": 1})
-    result = job_tools.jobs_get(call)
+    call = ToolCall(name="get_job", arguments={"job_id": 1})
+    result = job_tools.get_job(call)
     assert result.ok is False
     assert "Boom" in result.error
 
 
 def test_get_job_null(job_tools):
-    """Verifica que jobs_get retorna 'null' quando job não existe."""
+    """Verifica que get_job retorna 'null' quando job não existe."""
     with patch("quimera.runtime.tools.tasks._get_job") as mock_get:
         mock_get.return_value = None
-        call = ToolCall(name="jobs_get", arguments={"job_id": 1})
-        result = job_tools.jobs_get(call)
+        call = ToolCall(name="get_job", arguments={"job_id": 1})
+        result = job_tools.get_job(call)
         assert result.ok is True
         assert result.content == "null"

@@ -17,26 +17,40 @@ _SAFE_REF_RE = re.compile(r'^[a-zA-Z0-9._\-/]+$')
 _SAFE_REMOTE_RE = re.compile(r'^[a-zA-Z0-9._\-]+$')
 
 _GIT_TOOL_NAMES = [
-    "git_status",
-    "git_log",
-    "git_diff",
-    "git_branch",
-    "git_fetch",
-    "git_add",
-    "git_commit",
-    "git_checkout",
-    "git_push",
+    "get_git_status",
+    "get_git_log",
+    "get_git_diff",
+    "list_git_branches",
+    "fetch_git_remote",
+    "stage_git_files",
+    "create_git_commit",
+    "checkout_git_branch",
+    "push_git_commits",
 ]
 
 
-class GitTool(ToolBase, tool_prefix="git"):
+class GitTool(
+    ToolBase,
+    tool_prefix="git",
+    tool_public_methods=(
+        "get_git_status",
+        "get_git_log",
+        "get_git_diff",
+        "list_git_branches",
+        "fetch_git_remote",
+        "stage_git_files",
+        "create_git_commit",
+        "checkout_git_branch",
+        "push_git_commits",
+    ),
+):
     """Operações git com output estruturado."""
 
     # ------------------------------------------------------------------
     # Operações de leitura (sem approval)
     # ------------------------------------------------------------------
 
-    def git_status(self, call: ToolCall) -> ToolResult:
+    def get_git_status(self, call: ToolCall) -> ToolResult:
         """Retorna o status do repositório git de forma estruturada."""
         # Evita refresh/lock opcional do índice quando vários status read-only
         # são executados pelo scheduler paralelo.
@@ -61,7 +75,7 @@ class GitTool(ToolBase, tool_prefix="git"):
         content = self._format_status(branch, ahead, behind, staged, unstaged, untracked, is_clean)
         return ToolResult(ok=True, tool_name=call.name, content=content, data=data)
 
-    def git_log(self, call: ToolCall) -> ToolResult:
+    def get_git_log(self, call: ToolCall) -> ToolResult:
         """Retorna commits recentes de forma estruturada."""
         try:
             max_count = max(1, min(200, int(call.arguments.get("max_count", 10))))
@@ -103,7 +117,7 @@ class GitTool(ToolBase, tool_prefix="git"):
             content = "(no commits)"
         return ToolResult(ok=True, tool_name=call.name, content=content, data=data)
 
-    def git_diff(self, call: ToolCall) -> ToolResult:
+    def get_git_diff(self, call: ToolCall) -> ToolResult:
         """Retorna o diff do repositório (working tree, staged ou entre refs)."""
         staged = bool(call.arguments.get("staged", False))
         path = str(call.arguments.get("path") or "").strip()
@@ -152,7 +166,7 @@ class GitTool(ToolBase, tool_prefix="git"):
 
         return ToolResult(ok=True, tool_name=call.name, content=content, truncated=truncated, data=data)
 
-    def git_branch(self, call: ToolCall) -> ToolResult:
+    def list_git_branches(self, call: ToolCall) -> ToolResult:
         """Lista branches locais (e opcionalmente remotas)."""
         all_branches = bool(call.arguments.get("all", False))
         remote_only = bool(call.arguments.get("remote", False))
@@ -189,7 +203,7 @@ class GitTool(ToolBase, tool_prefix="git"):
         content = "\n".join(lines) or "(no branches)"
         return ToolResult(ok=True, tool_name=call.name, content=content, data=data)
 
-    def git_fetch(self, call: ToolCall) -> ToolResult:
+    def fetch_git_remote(self, call: ToolCall) -> ToolResult:
         """Faz fetch do remote (atualiza refs remotas sem alterar working tree)."""
         remote = str(call.arguments.get("remote") or "").strip()
         prune = bool(call.arguments.get("prune", False))
@@ -213,7 +227,7 @@ class GitTool(ToolBase, tool_prefix="git"):
     # Operações de mutação (require approval)
     # ------------------------------------------------------------------
 
-    def git_add(self, call: ToolCall) -> ToolResult:
+    def stage_git_files(self, call: ToolCall) -> ToolResult:
         """Adiciona arquivos ao índice (staging area)."""
         raw_paths = call.arguments.get("paths")
         if raw_paths is None:
@@ -241,7 +255,7 @@ class GitTool(ToolBase, tool_prefix="git"):
             content = "nothing staged"
         return ToolResult(ok=True, tool_name=call.name, content=content, data=data)
 
-    def git_commit(self, call: ToolCall) -> ToolResult:
+    def create_git_commit(self, call: ToolCall) -> ToolResult:
         """Cria um commit com os arquivos staged."""
         message = str(call.arguments.get("message", "")).strip()
         amend = bool(call.arguments.get("amend", False))
@@ -268,7 +282,7 @@ class GitTool(ToolBase, tool_prefix="git"):
             data=data,
         )
 
-    def git_checkout(self, call: ToolCall) -> ToolResult:
+    def checkout_git_branch(self, call: ToolCall) -> ToolResult:
         """Muda de branch ou cria uma nova (checkout [-b] <branch>)."""
         branch = str(call.arguments.get("branch", "")).strip()
         create = bool(call.arguments.get("create", False))
@@ -288,7 +302,7 @@ class GitTool(ToolBase, tool_prefix="git"):
         action = "created and switched to" if create else "switched to"
         return ToolResult(ok=True, tool_name=call.name, content=f"{action} branch '{branch}'", data=data)
 
-    def git_push(self, call: ToolCall) -> ToolResult:
+    def push_git_commits(self, call: ToolCall) -> ToolResult:
         """Faz push para um remote. Force-push é bloqueado pela policy."""
         remote = str(call.arguments.get("remote") or "origin").strip()
         branch = str(call.arguments.get("branch") or "").strip()
@@ -408,25 +422,25 @@ class GitTool(ToolBase, tool_prefix="git"):
 class GitToolValidator(ValidatableTool):
     """Validação de policy para as ferramentas git."""
 
-    def _validate_git_status(self, call: ToolCall) -> None:
-        """git_status não requer argumentos."""
+    def _validate_get_git_status(self, call: ToolCall) -> None:
+        """get_git_status não requer argumentos."""
 
-    def _validate_git_log(self, call: ToolCall) -> None:
-        """Valida git_log: max_count e branch opcionais."""
+    def _validate_get_git_log(self, call: ToolCall) -> None:
+        """Valida get_git_log: max_count e branch opcionais."""
         max_count = call.arguments.get("max_count")
         if max_count is not None:
             try:
                 v = int(max_count)
             except (TypeError, ValueError) as exc:
-                raise ToolPolicyError("git_log.max_count deve ser inteiro positivo") from exc
+                raise ToolPolicyError("get_git_log.max_count deve ser inteiro positivo") from exc
             if v <= 0:
-                raise ToolPolicyError("git_log.max_count deve ser inteiro positivo")
+                raise ToolPolicyError("get_git_log.max_count deve ser inteiro positivo")
         branch = call.arguments.get("branch")
         if branch is not None:
             self._validate_git_ref(str(branch), field="branch")
 
-    def _validate_git_diff(self, call: ToolCall) -> None:
-        """Valida git_diff: path restrito ao workspace, refs seguros."""
+    def _validate_get_git_diff(self, call: ToolCall) -> None:
+        """Valida get_git_diff: path restrito ao workspace, refs seguros."""
         path = call.arguments.get("path")
         if path:
             self._resolve_workspace_path(str(path))
@@ -437,17 +451,17 @@ class GitToolValidator(ValidatableTool):
         if ref2:
             self._validate_git_ref(str(ref2), field="ref2")
 
-    def _validate_git_branch(self, call: ToolCall) -> None:
-        """git_branch não requer argumentos obrigatórios."""
+    def _validate_list_git_branches(self, call: ToolCall) -> None:
+        """list_git_branches não requer argumentos obrigatórios."""
 
-    def _validate_git_fetch(self, call: ToolCall) -> None:
-        """Valida git_fetch: remote deve ser nome seguro."""
+    def _validate_fetch_git_remote(self, call: ToolCall) -> None:
+        """Valida fetch_git_remote: remote deve ser nome seguro."""
         remote = call.arguments.get("remote")
         if remote:
             self._validate_git_remote(str(remote))
 
-    def _validate_git_add(self, call: ToolCall) -> None:
-        """Valida git_add: todos os paths devem estar dentro do workspace."""
+    def _validate_stage_git_files(self, call: ToolCall) -> None:
+        """Valida stage_git_files: todos os paths devem estar dentro do workspace."""
         raw = call.arguments.get("paths")
         if raw is None:
             return
@@ -456,29 +470,29 @@ class GitToolValidator(ValidatableTool):
         elif isinstance(raw, list):
             paths = [str(p) for p in raw]
         else:
-            raise ToolPolicyError("git_add.paths deve ser string ou lista de strings")
+            raise ToolPolicyError("stage_git_files.paths deve ser string ou lista de strings")
         for p in paths:
             if p.strip() in (".", ""):
                 continue
             self._resolve_workspace_path(p)
 
-    def _validate_git_commit(self, call: ToolCall) -> None:
-        """Valida git_commit: message é obrigatória e não pode ser vazia."""
+    def _validate_create_git_commit(self, call: ToolCall) -> None:
+        """Valida create_git_commit: message é obrigatória e não pode ser vazia."""
         message = call.arguments.get("message")
         if not isinstance(message, str) or not message.strip():
-            raise ToolPolicyError("git_commit requer 'message' não vazia")
+            raise ToolPolicyError("create_git_commit requer 'message' não vazia")
         if len(message) > 10_000:
-            raise ToolPolicyError("git_commit.message excede o limite de 10000 caracteres")
+            raise ToolPolicyError("create_git_commit.message excede o limite de 10000 caracteres")
 
-    def _validate_git_checkout(self, call: ToolCall) -> None:
-        """Valida git_checkout: branch deve ser nome seguro."""
+    def _validate_checkout_git_branch(self, call: ToolCall) -> None:
+        """Valida checkout_git_branch: branch deve ser nome seguro."""
         branch = call.arguments.get("branch")
         if not isinstance(branch, str) or not branch.strip():
-            raise ToolPolicyError("git_checkout requer 'branch' não vazio")
+            raise ToolPolicyError("checkout_git_branch requer 'branch' não vazio")
         self._validate_git_ref(branch.strip(), field="branch")
 
-    def _validate_git_push(self, call: ToolCall) -> None:
-        """Valida git_push: remote/branch seguros, force-push bloqueado."""
+    def _validate_push_git_commits(self, call: ToolCall) -> None:
+        """Valida push_git_commits: remote/branch seguros, force-push bloqueado."""
         remote = call.arguments.get("remote") or "origin"
         self._validate_git_remote(str(remote))
         branch = call.arguments.get("branch")

@@ -966,7 +966,7 @@ class HttpMCPTransport(MCPTransport):
         self._session_lock = threading.Lock()
 
     def connect(self) -> tuple[Any, Any]:
-        # HTTP não expõe streams: a sessão usa http_initialize()/http_request()
+        # HTTP não expõe streams: a sessão usa http_initialize()/_send_http_request()
         # e os placeholders só cumprem o contrato (reader, writer) de connect().
         return _HttpReaderWriter(self), _HttpWriterDummy()
 
@@ -976,7 +976,7 @@ class HttpMCPTransport(MCPTransport):
             self._session_id = None
         if sid:
             try:
-                self._http_request("DELETE", headers={"MCP-Session-Id": sid})
+                self._send_http_request("DELETE", headers={"MCP-Session-Id": sid})
             except Exception as exc:
                 _logger.debug("MCP: encerrar a sessão HTTP %s falhou: %s", sid, exc)
 
@@ -993,7 +993,7 @@ class HttpMCPTransport(MCPTransport):
     ) -> dict:
         msg_id = str(uuid.uuid4())
         body = _build_request(method, params, msg_id)
-        resp_data = self._http_request(
+        resp_data = self._send_http_request(
             "POST",
             headers={"Content-Type": "application/json"},
             data=body,
@@ -1008,7 +1008,7 @@ class HttpMCPTransport(MCPTransport):
     ) -> None:
         """Envia uma notificação MCP HTTP sem ``id`` JSON-RPC."""
         body = _build_request(method, params, msg_id=None)
-        self._http_request(
+        self._send_http_request(
             "POST",
             headers={"Content-Type": "application/json"},
             data=body,
@@ -1024,7 +1024,7 @@ class HttpMCPTransport(MCPTransport):
             },
             "init-1",
         )
-        resp_data = self._http_request(
+        resp_data = self._send_http_request(
             "POST",
             headers={"Content-Type": "application/json"},
             data=body,
@@ -1034,7 +1034,7 @@ class HttpMCPTransport(MCPTransport):
             return resp_data
         return {}
 
-    def _http_request(
+    def _send_http_request(
         self,
         method: str,
         headers: dict | None = None,

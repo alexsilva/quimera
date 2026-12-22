@@ -9,8 +9,8 @@ from quimera.domain.tool_activity import (
 def test_classifies_named_tools_without_ui_text_parsing():
     assert classify_tool_activity("read_file") is ToolActivityCategory.INSPECTION
     assert classify_tool_activity("apply_patch") is ToolActivityCategory.MODIFICATION
-    assert classify_tool_activity("git_commit") is ToolActivityCategory.VERSION_CONTROL
-    assert classify_tool_activity("web_search") is ToolActivityCategory.RESEARCH
+    assert classify_tool_activity("create_git_commit") is ToolActivityCategory.VERSION_CONTROL
+    assert classify_tool_activity("search_web") is ToolActivityCategory.RESEARCH
 
 
 def test_classifies_validation_commands_from_executable_contract():
@@ -41,7 +41,7 @@ def test_count_tool_activities_supports_structured_and_legacy_records():
             {"tool": "read_file", "activity": "inspection"},
             {"tool": "apply_patch", "activity": "modification"},
             {"tool": "exec_command", "input": {"cmd": "pytest -q"}},
-            {"tool": "git_commit"},
+            {"tool": "create_git_commit"},
         ]
     )
 

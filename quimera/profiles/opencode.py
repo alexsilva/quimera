@@ -216,7 +216,7 @@ class OpenCodeProfile(ExecutionProfile):
                         "protocol": "legacy",
                         # O OpenCode aplica timeout (ms) às requests MCP,
                         # inclusive tools/call. Sem um valor maior que o
-                        # delegate_timeout do servidor, tasks_delegate com
+                        # delegate_timeout do servidor, delegate_task com
                         # wait=true devolve "Request timed out" e o servidor
                         # cancela a delegação filha.
                         "timeout": {
@@ -236,7 +236,7 @@ class OpenCodeProfile(ExecutionProfile):
             # O catálogo completo (67 tools, ~19k tokens) estoura o limite dos
             # modelos free do OpenCode ("Free usage limit reached"), que recusa
             # a requisição. O deferral expõe só o conjunto essencial mais
-            # tool_search, mantendo o MCP utilizável. Um override explícito do
+            # search_tools, mantendo o MCP utilizável. Um override explícito do
             # usuário (off) continua prevalecendo.
             env["QUIMERA_MCP_TOOL_DEFERRAL"] = "on"
         return env

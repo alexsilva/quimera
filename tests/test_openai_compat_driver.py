@@ -164,23 +164,23 @@ def test_schema_names_match_registered_tools():
     expected = {
         "list_files", "read_file", "write_file", "replace_text", "apply_patch", "grep_search",
         "inspect_symbols", "run_shell",
-        "exec_command", "write_stdin", "poll_command_session", "close_command_session", "tasks_create", "tasks_delegate", "tasks_list", "tasks_cancel", "jobs_list",
-        "jobs_get", "memory_save", "memory_retrieve", "memory_delete", "memory_list_namespaces", "remove_file", "web_search", "web_fetch", "http_request",
-        "todo_write", "todo_list", "list_agents", "ask_user", "update_shared_state",
-        "tool_search",
-        "browser_start", "browser_status", "browser_close", "browser_navigate",
-        "browser_snapshot", "browser_click", "browser_type", "browser_press",
-        "browser_mouse", "browser_wait", "browser_evaluate", "browser_screenshot",
-        "browser_console", "browser_network",
+        "exec_command", "write_stdin", "poll_command_session", "close_command_session", "create_task", "delegate_task", "list_tasks", "cancel_task", "list_jobs",
+        "get_job", "save_memory", "retrieve_memory", "delete_memory", "list_memory_namespaces", "remove_file", "search_web", "fetch_webpage", "send_http_request",
+        "write_todos", "list_todos", "list_agents", "ask_user", "update_shared_state",
+        "search_tools",
+        "start_browser", "get_browser_status", "close_browser", "navigate_browser",
+        "get_page_snapshot", "click_element", "type_text", "press_key",
+        "control_mouse", "wait_for_condition", "evaluate_javascript", "capture_page_screenshot",
+        "read_console_logs", "read_network_requests",
         # Host diagnostics
-        "host_processes", "host_process_inspect", "host_process_sample", "host_memory",
-        "tui_screenshot",
+        "list_host_processes", "inspect_host_process", "sample_host_process", "get_host_memory",
+        "capture_tui_screenshot",
         # Git tools
-        "git_status", "git_log", "git_diff", "git_branch", "git_fetch",
-        "git_add", "git_commit", "git_checkout", "git_push",
+        "get_git_status", "get_git_log", "get_git_diff", "list_git_branches", "fetch_git_remote",
+        "stage_git_files", "create_git_commit", "checkout_git_branch", "push_git_commits",
         # Workflows distribuídos
-        "workflows_create", "workflows_start", "workflows_status", "workflows_control",
-        "workflows_replan", "workflows_cancel", "workflows_finish",
+        "create_workflow", "start_workflow", "get_workflow_status", "control_workflow",
+        "replan_workflow", "cancel_workflow", "finish_workflow",
     }
     actual = {s["function"]["name"] for s in TOOL_SCHEMAS}
     assert actual == expected
@@ -188,7 +188,7 @@ def test_schema_names_match_registered_tools():
 
 def test_delegate_schema_mentions_existing_profiles():
     """Descrição do delegate deve orientar para perfis existentes, não exemplos obsoletos."""
-    schema = next(s for s in TOOL_SCHEMAS if s["function"]["name"] == "tasks_delegate")
+    schema = next(s for s in TOOL_SCHEMAS if s["function"]["name"] == "delegate_task")
     text = json.dumps(schema["function"], ensure_ascii=False)
 
     assert "list_agents" in text
@@ -196,7 +196,7 @@ def test_delegate_schema_mentions_existing_profiles():
 
 def test_delegate_schema_includes_role_and_access_list():
     """Schema do delegate expõe role/access_list na raiz e nos steps."""
-    schema = next(s for s in TOOL_SCHEMAS if s["function"]["name"] == "tasks_delegate")
+    schema = next(s for s in TOOL_SCHEMAS if s["function"]["name"] == "delegate_task")
     properties = schema["function"]["parameters"]["properties"]
     step_properties = properties["steps"]["items"]["properties"]
 
@@ -214,7 +214,7 @@ def test_resolve_tool_schemas_hides_task_tools_without_db():
     mock_executor.registry.names.return_value = [
         "list_files", "read_file", "write_file", "apply_patch", "grep_search", "run_shell",
         "exec_command", "write_stdin", "close_command_session",
-        "tasks_list", "jobs_list", "jobs_get", "remove_file",
+        "list_tasks", "list_jobs", "get_job", "remove_file",
     ]
 
     actual = {s["function"]["name"] for s in resolve_tool_schemas(mock_executor)}
@@ -273,7 +273,7 @@ def test_resolve_tool_schemas_hides_delegate_when_not_bound():
     mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
 
     actual = {s["function"]["name"] for s in resolve_tool_schemas(mock_executor)}
-    assert "tasks_delegate" not in actual
+    assert "delegate_task" not in actual
     assert "list_agents" not in actual
 
 
@@ -292,8 +292,8 @@ def test_resolve_tool_schemas_hides_tasks_when_not_bound():
 
     actual = {schema["function"]["name"] for schema in resolve_tool_schemas(mock_executor)}
 
-    assert "tasks_create" not in actual
-    assert "tasks_list" in actual
+    assert "create_task" not in actual
+    assert "list_tasks" in actual
 
 
 def test_required_args_are_lists():
@@ -1351,54 +1351,54 @@ def test_run_tools_system_prompt_keeps_user_role_for_real_request_only():
         "apply_patch",
         "grep_search",
         "inspect_symbols",
-        "tool_search",
+        "search_tools",
         "run_shell",
         "exec_command",
         "write_stdin",
         "poll_command_session",
         "close_command_session",
-        "memory_save",
-        "memory_retrieve",
-        "memory_delete",
-        "memory_list_namespaces",
+        "save_memory",
+        "retrieve_memory",
+        "delete_memory",
+        "list_memory_namespaces",
         "remove_file",
-        "web_search",
-        "web_fetch",
-        "http_request",
-        "tasks_delegate",
+        "search_web",
+        "fetch_webpage",
+        "send_http_request",
+        "delegate_task",
         "list_agents",
-        "todo_write",
-        "todo_list",
+        "write_todos",
+        "list_todos",
         "ask_user",
         "update_shared_state",
-        "browser_start",
-        "browser_status",
-        "browser_close",
-        "browser_navigate",
-        "browser_snapshot",
-        "browser_click",
-        "browser_type",
-        "browser_press",
-        "browser_mouse",
-        "browser_wait",
-        "browser_evaluate",
-        "browser_screenshot",
-        "browser_console",
-        "browser_network",
-        "host_processes",
-        "host_process_inspect",
-        "host_process_sample",
-        "host_memory",
-        "tui_screenshot",
-        "git_status",
-        "git_log",
-        "git_diff",
-        "git_branch",
-        "git_fetch",
-        "git_add",
-        "git_commit",
-        "git_checkout",
-        "git_push",
+        "start_browser",
+        "get_browser_status",
+        "close_browser",
+        "navigate_browser",
+        "get_page_snapshot",
+        "click_element",
+        "type_text",
+        "press_key",
+        "control_mouse",
+        "wait_for_condition",
+        "evaluate_javascript",
+        "capture_page_screenshot",
+        "read_console_logs",
+        "read_network_requests",
+        "list_host_processes",
+        "inspect_host_process",
+        "sample_host_process",
+        "get_host_memory",
+        "capture_tui_screenshot",
+        "get_git_status",
+        "get_git_log",
+        "get_git_diff",
+        "list_git_branches",
+        "fetch_git_remote",
+        "stage_git_files",
+        "create_git_commit",
+        "checkout_git_branch",
+        "push_git_commits",
     }
 
 

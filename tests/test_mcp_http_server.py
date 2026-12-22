@@ -61,7 +61,7 @@ class _Response:
         return None
 
 
-def _http_request(
+def _send_http_request(
     host: str,
     port: int,
     method: str,
@@ -266,7 +266,7 @@ def test_http_rejects_authenticated_client_not_active_in_workspace():
     }).encode()
     headers = {"Content-Type": "application/json"}
     try:
-        denied = _http_request(
+        denied = _send_http_request(
             httpd.host, httpd.port, "POST", "/mcp", body=body,
             headers={**headers, "Authorization": "Bearer token-chatgpt"},
         )
@@ -277,7 +277,7 @@ def test_http_rejects_authenticated_client_not_active_in_workspace():
         assert "ChatGPT" in error["message"] and "MCP Hub" in error["message"]
         assert httpd._http_sessions == {}
 
-        allowed = _http_request(
+        allowed = _send_http_request(
             httpd.host, httpd.port, "POST", "/mcp", body=body,
             headers={**headers, "Authorization": "Bearer token-claude"},
         )
@@ -286,14 +286,14 @@ def test_http_rejects_authenticated_client_not_active_in_workspace():
 
         # A liberação é lida a cada requisição: ativar no Hub vale sem reiniciar.
         active.add("ChatGPT")
-        now_allowed = _http_request(
+        now_allowed = _send_http_request(
             httpd.host, httpd.port, "POST", "/mcp", body=body,
             headers={**headers, "Authorization": "Bearer token-chatgpt"},
         )
         assert now_allowed.status == 200
 
         # Sem token continua 401 com desafio: autenticação vem antes da liberação.
-        anonymous = _http_request(httpd.host, httpd.port, "POST", "/mcp", body=body, headers=headers)
+        anonymous = _send_http_request(httpd.host, httpd.port, "POST", "/mcp", body=body, headers=headers)
         assert anonymous.status == 401
         assert anonymous.header("WWW-Authenticate")
     finally:
@@ -311,7 +311,7 @@ def test_http_without_client_access_filter_admits_every_authenticated_client():
     _wait_for_server(httpd.host, httpd.port)
     try:
         body = json.dumps({"jsonrpc": "2.0", "id": 7, "method": "ping"}).encode()
-        resp = _http_request(
+        resp = _send_http_request(
             httpd.host, httpd.port, "POST", "/message", body=body,
             headers={"Content-Type": "application/json", "Authorization": "Bearer token-grok"},
         )
@@ -443,7 +443,7 @@ class TestHealth:
         """Verifica que Test health returns 200 with status ok."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET", "/health"
             )
             assert resp.status == 200
@@ -457,7 +457,7 @@ class TestHealth:
         """Verifica que Test health has cors headers."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET", "/health"
             )
             assert resp.header("access-control-allow-origin") == "*"
@@ -468,7 +468,7 @@ class TestHealth:
         """Verifica que Test health returns json content type."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET", "/health"
             )
             ct = resp.header("content-type") or ""
@@ -573,7 +573,7 @@ class TestOptions:
         """Verifica que Test options returns 204 with cors."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "OPTIONS", "/health"
             )
             assert resp.status == 204
@@ -590,7 +590,7 @@ class TestOptions:
         """Verifica que Test cors uses configured origin allowlist."""
         httpd = _start_http_server(cors_origins=None)
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host,
                 httpd.port,
                 "OPTIONS",
@@ -608,7 +608,7 @@ class TestOptions:
         """Verifica que Test cors omits unconfigured origin."""
         httpd = _start_http_server(cors_origins=None)
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host,
                 httpd.port,
                 "OPTIONS",
@@ -626,12 +626,12 @@ class TestOptions:
         try:
             httpd.start_background()
             _wait_for_server(httpd.host, httpd.port)
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "OPTIONS", "/health",
                 headers={"Origin": "http://127.0.0.1:8080"},
             )
             assert resp.header("access-control-allow-origin") == "http://127.0.0.1:8080"
-            resp2 = _http_request(
+            resp2 = _send_http_request(
                 httpd.host, httpd.port, "OPTIONS", "/health",
             )
             assert resp2.header("access-control-allow-origin") is None
@@ -651,7 +651,7 @@ class TestMessage:
             body = json.dumps({
                 "jsonrpc": "2.0", "id": 1, "method": "ping"
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -671,7 +671,7 @@ class TestMessage:
                 "jsonrpc": "2.0", "id": 1, "method": "initialize",
                 "params": {},
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -688,7 +688,7 @@ class TestMessage:
             body = json.dumps({
                 "jsonrpc": "2.0", "id": 1, "method": "ping"
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -701,7 +701,7 @@ class TestMessage:
         """Verifica que Test invalid json returns 400."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=b"not json",
                 headers={"Content-Type": "application/json"},
@@ -717,7 +717,7 @@ class TestMessage:
         httpd = _start_http_server()
         try:
             body = json.dumps(["not", "a", "dict"]).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -738,7 +738,7 @@ class TestMessage:
             body = json.dumps({
                 "jsonrpc": "2.0", "method": "notifications/initialized"
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -758,7 +758,7 @@ class TestNotFound:
         """Verifica que Test unknown get returns 404."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET", "/unknown"
             )
             assert resp.status == 404
@@ -769,7 +769,7 @@ class TestNotFound:
         """Verifica que Test unknown post returns 404."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/unknown",
             )
             assert resp.status == 404
@@ -780,7 +780,7 @@ class TestNotFound:
         """Verifica que Test 404 has cors headers."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET", "/nonexistent"
             )
             assert resp.header("access-control-allow-origin") == "*"
@@ -926,7 +926,7 @@ class TestToolsCallHTTP:
                 "jsonrpc": "2.0", "id": 1, "method": "tools/call",
                 "params": {"name": "read_file", "arguments": {"path": "foo.py"}},
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -959,7 +959,7 @@ class TestToolsCallHTTP:
                 "jsonrpc": "2.0", "id": 2, "method": "tools/call",
                 "params": {"name": "read_file", "arguments": {"path": "shot.png"}},
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -986,7 +986,7 @@ class TestToolsCallHTTP:
                 "jsonrpc": "2.0", "id": 101, "method": "tools/call",
                 "params": {"name": "read_file", "arguments": {"path": "foo.py"}},
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -1026,7 +1026,7 @@ class TestToolsCallHTTP:
                 "jsonrpc": "2.0", "id": 102, "method": "tools/call",
                 "params": {"name": "run_shell", "arguments": {"command": "pwd"}},
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -1063,7 +1063,7 @@ class TestToolsCallHTTP:
                 "jsonrpc": "2.0", "id": 103, "method": "tools/call",
                 "params": {"name": "read_file", "arguments": {"path": "foo.py"}},
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={
@@ -1091,28 +1091,28 @@ class TestToolsCallHTTP:
         """Verifica que Test read local profile excludes network tools."""
         assert parse_http_allowed_tools("read-local") == HTTP_READ_LOCAL_TOOLS
         assert "inspect_symbols" in HTTP_READ_LOCAL_TOOLS
-        assert "host_processes" in HTTP_READ_LOCAL_TOOLS
-        assert "host_process_inspect" in HTTP_READ_LOCAL_TOOLS
-        assert "host_memory" in HTTP_READ_LOCAL_TOOLS
-        assert "git_fetch" not in HTTP_READ_LOCAL_TOOLS
-        assert "web_search" not in HTTP_READ_LOCAL_TOOLS
-        assert "web_fetch" not in HTTP_READ_LOCAL_TOOLS
+        assert "list_host_processes" in HTTP_READ_LOCAL_TOOLS
+        assert "inspect_host_process" in HTTP_READ_LOCAL_TOOLS
+        assert "get_host_memory" in HTTP_READ_LOCAL_TOOLS
+        assert "fetch_git_remote" not in HTTP_READ_LOCAL_TOOLS
+        assert "search_web" not in HTTP_READ_LOCAL_TOOLS
+        assert "fetch_webpage" not in HTTP_READ_LOCAL_TOOLS
 
     def test_read_profile_keeps_network_read_tools(self):
         """Verifica que Test read profile keeps network read tools."""
         tools = parse_http_allowed_tools("read")
         assert tools == DEFAULT_HTTP_READ_ONLY_TOOLS
-        assert "web_search" in tools
-        assert "web_fetch" in tools
+        assert "search_web" in tools
+        assert "fetch_webpage" in tools
 
     def test_agent_profile_adds_delegate_without_dangerous_write_or_shell_tools(self):
         """Verifica que Test agent profile adds call agent without dangerous write or shell tools."""
         tools = parse_http_allowed_tools("agent")
         assert tools == HTTP_AGENT_TOOLS
-        assert "tasks_delegate" in tools
-        assert "memory_save" in tools
+        assert "delegate_task" in tools
+        assert "save_memory" in tools
         assert "replace_text" in tools
-        assert "git_fetch" in tools
+        assert "fetch_git_remote" in tools
         for blocked in {"run_shell", "exec_command", "write_file", "remove_file", "apply_patch"}:
             assert blocked not in tools
 
@@ -1128,7 +1128,7 @@ class TestToolsCallHTTP:
             body = json.dumps({
                 "jsonrpc": "2.0", "id": 3, "method": "tools/list",
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -1148,14 +1148,14 @@ class TestToolsCallHTTP:
     def test_profile_allowlists_filter_http_tools_for_external_clients(self):
         """Verifica que Test profile allowlists filter http tools for external clients."""
         executor = _make_executor(tool_names=[
-            "read_file", "grep_search", "inspect_symbols", "web_search", "web_fetch",
-            "memory_retrieve", "memory_save", "tasks_delegate", "run_shell", "write_file", "apply_patch",
+            "read_file", "grep_search", "inspect_symbols", "search_web", "fetch_webpage",
+            "retrieve_memory", "save_memory", "delegate_task", "run_shell", "write_file", "apply_patch",
             "replace_text",
         ])
         cases = {
-            "read-local": {"read_file", "grep_search", "inspect_symbols", "memory_retrieve"},
-            "read": {"read_file", "grep_search", "inspect_symbols", "web_search", "web_fetch", "memory_retrieve"},
-            "agent": {"read_file", "grep_search", "inspect_symbols", "web_search", "web_fetch", "memory_retrieve", "memory_save", "tasks_delegate", "replace_text"},
+            "read-local": {"read_file", "grep_search", "inspect_symbols", "retrieve_memory"},
+            "read": {"read_file", "grep_search", "inspect_symbols", "search_web", "fetch_webpage", "retrieve_memory"},
+            "agent": {"read_file", "grep_search", "inspect_symbols", "search_web", "fetch_webpage", "retrieve_memory", "save_memory", "delegate_task", "replace_text"},
         }
         for profile, expected_subset in cases.items():
             httpd = MCP_HTTPServer(
@@ -1170,17 +1170,17 @@ class TestToolsCallHTTP:
                 body = json.dumps({
                     "jsonrpc": "2.0", "id": 33, "method": "tools/list",
                 }).encode("utf-8")
-                resp = _http_request(
+                resp = _send_http_request(
                     httpd.host, httpd.port, "POST", "/message",
                     body=body, headers={"Content-Type": "application/json"},
                 )
                 tool_names = {tool["name"] for tool in json.loads(resp.data)["result"]["tools"]}
                 assert expected_subset <= tool_names
                 if profile == "read-local":
-                    assert "web_search" not in tool_names
-                    assert "web_fetch" not in tool_names
+                    assert "search_web" not in tool_names
+                    assert "fetch_webpage" not in tool_names
                 if profile != "agent":
-                    assert "tasks_delegate" not in tool_names
+                    assert "delegate_task" not in tool_names
                     assert "replace_text" not in tool_names
                 assert "run_shell" not in tool_names
                 assert "write_file" not in tool_names
@@ -1234,7 +1234,7 @@ class TestToolsCallHTTP:
                 "jsonrpc": "2.0", "id": 4, "method": "tools/call",
                 "params": {"name": "run_shell", "arguments": {"command": "pwd"}},
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -1262,7 +1262,7 @@ class TestToolsCallHTTP:
             body = json.dumps({
                 "jsonrpc": "2.0", "id": 5, "method": "tools/list",
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -1285,7 +1285,7 @@ class TestToolsCallHTTP:
                 "jsonrpc": "2.0", "id": 2, "method": "tools/call",
                 "params": {"name": "read_file", "arguments": {}},
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -1320,7 +1320,7 @@ class TestToolsCallHTTP:
                 "jsonrpc": "2.0", "id": 3, "method": "tools/call",
                 "params": {"name": "run_shell", "arguments": {"command": "probe"}},
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -1435,7 +1435,7 @@ class TestStreamableHTTP:
                 "jsonrpc": "2.0", "id": 1, "method": "initialize",
                 "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "test"}},
             }).encode("utf-8")
-            resp = _http_request(httpd.host, httpd.port, "POST", "/mcp", body=body, headers={"Content-Type": "application/json"})
+            resp = _send_http_request(httpd.host, httpd.port, "POST", "/mcp", body=body, headers={"Content-Type": "application/json"})
             assert resp.status == 200
             assert resp.header("MCP-Session-Id")
             session_id = resp.header("MCP-Session-Id")
@@ -1443,10 +1443,10 @@ class TestStreamableHTTP:
             assert httpd._http_sessions[session_id]["trusted_run_id"] != session_id
             assert json.loads(resp.data)["result"]["protocolVersion"] == "2025-11-25"
 
-            bad = _http_request(httpd.host, httpd.port, "POST", "/mcp", body=json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).encode(), headers={"Content-Type": "application/json", "MCP-Session-Id": resp.header("MCP-Session-Id")})
+            bad = _send_http_request(httpd.host, httpd.port, "POST", "/mcp", body=json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).encode(), headers={"Content-Type": "application/json", "MCP-Session-Id": resp.header("MCP-Session-Id")})
             assert bad.status == 400
 
-            ok = _http_request(httpd.host, httpd.port, "POST", "/mcp", body=json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}).encode(), headers={"Content-Type": "application/json", "MCP-Session-Id": resp.header("MCP-Session-Id"), "MCP-Protocol-Version": "2025-11-25"})
+            ok = _send_http_request(httpd.host, httpd.port, "POST", "/mcp", body=json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}).encode(), headers={"Content-Type": "application/json", "MCP-Session-Id": resp.header("MCP-Session-Id"), "MCP-Protocol-Version": "2025-11-25"})
             assert ok.status == 200
             assert "tools" in json.loads(ok.data)["result"]
         finally:
@@ -1472,7 +1472,7 @@ class TestStreamableHTTP:
                     "clientInfo": {"name": "test"},
                 },
             }).encode("utf-8")
-            init_resp = _http_request(
+            init_resp = _send_http_request(
                 httpd.host,
                 httpd.port,
                 "POST",
@@ -1490,7 +1490,7 @@ class TestStreamableHTTP:
                 "method": "tools/call",
                 "params": {"name": "read_file", "arguments": {"path": "foo.py"}},
             }).encode("utf-8")
-            call_resp = _http_request(
+            call_resp = _send_http_request(
                 httpd.host,
                 httpd.port,
                 "POST",
@@ -1526,9 +1526,9 @@ class TestStreamableHTTP:
         _wait_for_server(httpd.host, httpd.port)
         try:
             body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}).encode()
-            denied = _http_request(httpd.host, httpd.port, "POST", "/mcp", body=body, headers={"Content-Type": "application/json"})
+            denied = _send_http_request(httpd.host, httpd.port, "POST", "/mcp", body=body, headers={"Content-Type": "application/json"})
             assert denied.status == 401
-            static_bearer = _http_request(httpd.host, httpd.port, "POST", "/mcp", body=body, headers={"Content-Type": "application/json", "Authorization": "Bearer secret"})
+            static_bearer = _send_http_request(httpd.host, httpd.port, "POST", "/mcp", body=body, headers={"Content-Type": "application/json", "Authorization": "Bearer secret"})
             assert static_bearer.status == 401
         finally:
             httpd.shutdown()
@@ -1546,7 +1546,7 @@ class TestStreamableHTTP:
         _wait_for_server(httpd.host, httpd.port)
         try:
             body = json.dumps({"jsonrpc": "2.0", "id": 7, "method": "ping"}).encode()
-            via_legacy_header = _http_request(
+            via_legacy_header = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json", "X-Quimera-MCP-Token": "secret"},
@@ -1568,7 +1568,7 @@ class TestHTTPTrustedSessions:
                 "params": {"name": "read_file", "arguments": {"path": "foo.py"}},
             }).encode("utf-8")
             for _ in range(5):
-                resp = _http_request(
+                resp = _send_http_request(
                     httpd.host, httpd.port, "POST", "/message",
                     body=body,
                     headers={"Content-Type": "application/json"},
@@ -1583,7 +1583,7 @@ class TestHTTPTrustedSessions:
         httpd = _start_http_server(_make_mcp_server())
         try:
             body = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).encode()
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/mcp",
                 body=body,
                 headers={
@@ -1602,7 +1602,7 @@ class TestHTTPTrustedSessions:
         httpd = _start_http_server(_make_mcp_server())
         try:
             body = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).encode()
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message?sessionId=attacker-session",
                 body=body,
                 headers={"Content-Type": "application/json"},
@@ -1617,7 +1617,7 @@ class TestHTTPTrustedSessions:
         httpd = _start_http_server(_make_mcp_server())
         try:
             body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}).encode()
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/mcp",
                 body=body,
                 headers={"Content-Type": "application/json", "MCP-Session-Id": "chosen-by-client"},
@@ -1639,7 +1639,7 @@ class TestOAuthMetadata:
         """Verifica que Test oauth protected resource returns 200."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-protected-resource/mcp",
             )
@@ -1651,7 +1651,7 @@ class TestOAuthMetadata:
         """Verifica que Test oauth protected resource content type is json."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-protected-resource/mcp",
             )
@@ -1664,7 +1664,7 @@ class TestOAuthMetadata:
         """Verifica que Test oauth protected resource body has required fields."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-protected-resource/mcp",
                 headers={"Host": f"{httpd.host}:{httpd.port}"},
@@ -1683,7 +1683,7 @@ class TestOAuthMetadata:
         """Verifica que Test oauth protected resource resource url ends with mcp."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-protected-resource/mcp",
                 headers={"Host": f"{httpd.host}:{httpd.port}"},
@@ -1697,7 +1697,7 @@ class TestOAuthMetadata:
         """Verifica que Test oauth protected resource does not expose sensitive data."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-protected-resource/mcp",
             )
@@ -1712,7 +1712,7 @@ class TestOAuthMetadata:
         """Verifica que Test oauth protected resource has cors headers."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-protected-resource/mcp",
             )
@@ -1728,7 +1728,7 @@ class TestOAuthMetadata:
         httpd.start_background()
         _wait_for_server(httpd.host, httpd.port)
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-protected-resource/mcp",
             )
@@ -1740,7 +1740,7 @@ class TestOAuthMetadata:
         """Verifica que Test oauth authorization server returns 200."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-authorization-server",
             )
@@ -1752,7 +1752,7 @@ class TestOAuthMetadata:
         """Verifica que Test oauth authorization server content type is json."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-authorization-server",
             )
@@ -1765,7 +1765,7 @@ class TestOAuthMetadata:
         """Verifica que Test oauth authorization server body has required fields."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-authorization-server",
                 headers={"Host": f"{httpd.host}:{httpd.port}"},
@@ -1785,7 +1785,7 @@ class TestOAuthMetadata:
         httpd = _start_http_server()
         try:
             host_header = f"{httpd.host}:{httpd.port}"
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-authorization-server",
                 headers={"Host": host_header},
@@ -1801,7 +1801,7 @@ class TestOAuthMetadata:
         """Verifica que Test oauth authorization server has cors headers."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-authorization-server",
             )
@@ -1817,7 +1817,7 @@ class TestOAuthMetadata:
         httpd.start_background()
         _wait_for_server(httpd.host, httpd.port)
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-authorization-server",
             )
@@ -1829,7 +1829,7 @@ class TestOAuthMetadata:
         """Verifica que Test oauth authorization server does not expose sensitive data."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-authorization-server",
             )
@@ -1847,7 +1847,7 @@ class TestOAuthMetadata:
         """Verifica que Test unknown wellknown returns 404."""
         httpd = _start_http_server()
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "GET",
                 "/.well-known/oauth-protected-resource/other",
             )
@@ -1859,7 +1859,7 @@ class TestOAuthMetadata:
 class TestToolSearchDeferralHTTP:
     """tool_deferral=all sobre HTTP: resposta JSON pura deve ser um único objeto.
 
-    Regressão: a notificação ``list_changed`` pós-tool_search era escrita no
+    Regressão: a notificação ``list_changed`` pós-search_tools era escrita no
     mesmo buffer da resposta em POSTs sem canal SSE, produzindo NDJSON num
     body ``application/json`` (quebra cliente estrito).
     """
@@ -1869,19 +1869,19 @@ class TestToolSearchDeferralHTTP:
         config.tool_deferral = "all"
         return ToolExecutor(config, MagicMock())
 
-    def _tool_search_body(self, msg_id: int) -> bytes:
+    def _search_tools_body(self, msg_id: int) -> bytes:
         return json.dumps({
             "jsonrpc": "2.0", "id": msg_id, "method": "tools/call",
-            "params": {"name": "tool_search", "arguments": {"names": ["host_memory"]}},
+            "params": {"name": "search_tools", "arguments": {"names": ["get_host_memory"]}},
         }).encode("utf-8")
 
-    def test_tool_search_sem_sse_devolve_json_unico_sem_notificacao(self, tmp_path):
+    def test_search_tools_sem_sse_devolve_json_unico_sem_notificacao(self, tmp_path):
         """POST /message sem sessão: nada de list_changed concatenado no body."""
         httpd = _start_http_server(MCPServer(self._real_executor(tmp_path)))
         try:
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
-                body=self._tool_search_body(1),
+                body=self._search_tools_body(1),
                 headers={"Content-Type": "application/json"},
             )
             assert resp.status == 200
@@ -1893,11 +1893,11 @@ class TestToolSearchDeferralHTTP:
         finally:
             httpd.shutdown()
 
-    def test_tool_search_streamable_mcp_persiste_habilitacao_na_sessao(self, tmp_path):
+    def test_search_tools_streamable_mcp_persiste_habilitacao_na_sessao(self, tmp_path):
         """POST /mcp com sessão: body único por request e habilitação durável."""
         httpd = _start_http_server(MCPServer(self._real_executor(tmp_path)))
         try:
-            init = _http_request(
+            init = _send_http_request(
                 httpd.host, httpd.port, "POST", "/mcp",
                 body=json.dumps({
                     "jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -1916,18 +1916,18 @@ class TestToolSearchDeferralHTTP:
                 "MCP-Protocol-Version": "2025-11-25",
             }
 
-            before = _http_request(
+            before = _send_http_request(
                 httpd.host, httpd.port, "POST", "/mcp",
                 body=json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).encode("utf-8"),
                 headers=session_headers,
             )
             names = {t["name"] for t in json.loads(before.data)["result"]["tools"]}
-            assert "tool_search" in names
-            assert "host_memory" not in names
+            assert "search_tools" in names
+            assert "get_host_memory" not in names
 
-            call = _http_request(
+            call = _send_http_request(
                 httpd.host, httpd.port, "POST", "/mcp",
-                body=self._tool_search_body(3),
+                body=self._search_tools_body(3),
                 headers=session_headers,
             )
             assert call.status == 200
@@ -1937,13 +1937,13 @@ class TestToolSearchDeferralHTTP:
 
             # A habilitação fica no estado da sessão: o tools/list seguinte
             # (request HTTP separado) já expõe a tool diferida.
-            after = _http_request(
+            after = _send_http_request(
                 httpd.host, httpd.port, "POST", "/mcp",
                 body=json.dumps({"jsonrpc": "2.0", "id": 4, "method": "tools/list"}).encode("utf-8"),
                 headers=session_headers,
             )
             names = {t["name"] for t in json.loads(after.data)["result"]["tools"]}
-            assert "host_memory" in names
+            assert "get_host_memory" in names
         finally:
             httpd.shutdown()
 
@@ -1968,7 +1968,7 @@ class TestToolSearchDeferralHTTP:
                     "_meta": {"progressToken": "tok-http"},
                 },
             }).encode("utf-8")
-            resp = _http_request(
+            resp = _send_http_request(
                 httpd.host, httpd.port, "POST", "/message",
                 body=body,
                 headers={"Content-Type": "application/json"},

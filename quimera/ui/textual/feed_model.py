@@ -1433,7 +1433,7 @@ class TextualFeedModel:
         tool_call_id = str(payload.get("tool_call_id") or "").strip()
         if not tool_call_id:
             _logger.debug(
-                "delegação sem tool_call_id: preview de tasks_delegate mantida (delegation_id=%s)",
+                "delegação sem tool_call_id: preview de delegate_task mantida (delegation_id=%s)",
                 payload.get("delegation_id"),
             )
             return False
@@ -1501,7 +1501,7 @@ class TextualFeedModel:
                 others.append(agent)
         candidates = [*exact_keys, *same_agent]
         # Sem execução do orquestrador no feed, o id vale sozinho, mas só para
-        # uma preview de tasks_delegate: ids sequenciais de dois perfis
+        # uma preview de delegate_task: ids sequenciais de dois perfis
         # OpenAI-compat podem coincidir e não se tira uma tool qualquer de
         # outro agente.
         guard_tool_name = not candidates
@@ -1509,7 +1509,7 @@ class TextualFeedModel:
             entry = self._tool_call_line_by_agent[agent].get(tool_call_id)
             if entry is None or not self._contains_entry(self._transient_tools_by_agent.get(agent), entry):
                 continue
-            if guard_tool_name and entry.get("tool") != "tasks_delegate":
+            if guard_tool_name and entry.get("tool") != "delegate_task":
                 continue
             return agent, entry
         return None

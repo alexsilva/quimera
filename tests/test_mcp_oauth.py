@@ -1355,10 +1355,10 @@ class TestMCPAccess:
     def test_escopo_restritivo_remove_tools_de_rede(self, tmp_path):
         """``mcp:read-local`` deve esconder as tools de rede do perfil ``read``."""
         provider = OAuthProvider(OAuthConfig(enabled=True, store_path=tmp_path / "s.json"))
-        executor = _make_executor(["read_file", "web_search", "web_fetch"])
+        executor = _make_executor(["read_file", "search_web", "fetch_webpage"])
         httpd = _start_server(
             provider,
-            allowed_tools={"read_file", "web_search", "web_fetch"},
+            allowed_tools={"read_file", "search_web", "fetch_webpage"},
             executor=executor,
         )
         try:
@@ -1390,8 +1390,8 @@ class TestMCPAccess:
         assert tokens["scope"] == "mcp:read-local"
         names = {tool["name"] for tool in listed.json()["result"]["tools"]}
         assert "read_file" in names
-        assert "web_search" not in names
-        assert "web_fetch" not in names
+        assert "search_web" not in names
+        assert "fetch_webpage" not in names
 
     def test_endpoints_oauth_retornam_404_quando_desabilitado(self):
         """Sem OAuth, authorize/token não devem operar."""

@@ -55,7 +55,7 @@ class SessionPaths:
 
     @property
     def render_screenshots_dir(self) -> Path:
-        """SVGs da tool ``tui_screenshot`` (criado sob demanda, só em debug)."""
+        """SVGs da tool ``capture_tui_screenshot`` (criado sob demanda, só em debug)."""
         return self.render_logs_dir / "screenshots"
 
     @property

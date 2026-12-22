@@ -73,10 +73,10 @@ task pending_review
 ## Workflow distribuído
 
 ```text
-agente principal chama workflows_create (plano com tasks e dependências)
+agente principal chama create_workflow (plano com tasks e dependências)
   -> validação determinística (IDs, ciclos, critérios, limites)
   -> publicação atômica e idempotente: workflow ready + tasks + dependências
-workflows_start -> running
+start_workflow -> running
   -> claim_task existente com gate de workflow (running, não superada,
      escrita exclusiva) e dependências concluídas
   -> TaskRunner + ganchos: contexto com handoffs aceitos das dependências,
@@ -84,7 +84,7 @@ workflows_start -> running
   -> TaskReviewer (revisor != executor) aceita ou devolve a pending
   -> evento de task acorda o WorkflowService
   -> WorkflowCoordinator.reconcile lê o banco: completed, blocked ou segue
-  -> em decisão, consulta o principal: workflows_finish ou workflows_replan
+  -> em decisão, consulta o principal: finish_workflow ou replan_workflow
 ```
 
 Detalhes em [Workflows distribuídos](workflows.md).
@@ -103,7 +103,7 @@ agente chama tools/call
 ## Delegation entre agentes
 
 ```text
-agente A chama tasks_delegate
+agente A chama delegate_task
   -> ferramenta resolve agente B no pool
   -> dispatch de background cria AgentClient isolado por chamada
      (cancel_event próprio; herda pause_idle_if e process_supervisor

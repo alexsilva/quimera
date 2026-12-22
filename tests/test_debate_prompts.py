@@ -83,7 +83,7 @@ def test_contribution_prompt_makes_tools_optional_without_quimera_tool_names():
         candidate=None,
     )
     assert "grep_search" not in prompt
-    assert "web_fetch" not in prompt
+    assert "fetch_webpage" not in prompt
     assert "Tool use is optional" in prompt
     assert "delay a useful response" in prompt
 

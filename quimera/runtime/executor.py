@@ -59,7 +59,7 @@ class ToolExecutorWiring:
         ("update_state_fn", "set_update_state_fn"),
         ("tool_preview_callback", "set_tool_preview_callback"),
         ("tool_progress_callback", "set_tool_progress_callback"),
-        ("tui_screenshot_provider", "set_tui_screenshot_provider"),
+        ("capture_tui_screenshot_provider", "set_capture_tui_screenshot_provider"),
     )
 
     delegate_fn: Callable | None = None
@@ -76,7 +76,7 @@ class ToolExecutorWiring:
     update_state_fn: Callable | None = None
     tool_preview_callback: Callable | None = None
     tool_progress_callback: Callable | None = None
-    tui_screenshot_provider: object | None = None
+    capture_tui_screenshot_provider: object | None = None
 
     def apply_to(self, executor: "ToolExecutor") -> None:
         """Reaplica as injeções registradas em outro executor."""
@@ -85,7 +85,7 @@ class ToolExecutorWiring:
             if value is not None:
                 getattr(executor, setter_name)(value)
 
-    # Subconjunto que torna tasks_delegate/tasks_create/list_agents operáveis. Fica fora
+    # Subconjunto que torna delegate_task/create_task/list_agents operáveis. Fica fora
     # tudo que é escopo do chat (cancel_checker, ask_user, preview/progress),
     # que não pode vazar para um executor isolado. A captura de tela da TUI
     # entra: é diagnóstico global da sessão (só existe com --debug), não
@@ -100,7 +100,7 @@ class ToolExecutorWiring:
         ("active_agents_provider", "set_active_agents_provider"),
         ("agent_stats_provider", "set_agent_stats_provider"),
         ("orchestrator_provider", "set_orchestrator_provider"),
-        ("tui_screenshot_provider", "set_tui_screenshot_provider"),
+        ("capture_tui_screenshot_provider", "set_capture_tui_screenshot_provider"),
     )
 
     def apply_delegation_to(self, executor: "ToolExecutor") -> None:
@@ -108,7 +108,7 @@ class ToolExecutorWiring:
 
         Drivers de API (claudecloud, codexcloud) executam tools no executor
         do próprio AgentClient. Um delegado criado com executor nu não enxerga
-        ``tasks_delegate``/``tasks_create`` — ao contrário dos CLIs, que chegam ao executor
+        ``delegate_task``/``create_task`` — ao contrário dos CLIs, que chegam ao executor
         primário pelo servidor MCP compartilhado — e não consegue subdelegar.
         """
         for attribute, setter_name in self._DELEGATION_SETTERS:
@@ -346,25 +346,25 @@ class ToolExecutor:
         self._delegate_tools.set_delegate_fn(fn)
 
     def set_task_create_fn(self, fn) -> None:
-        """Injeta o serviço de criação usado pela tool tasks_create."""
+        """Injeta o serviço de criação usado pela tool create_task."""
         self._wiring.task_create_fn = fn
         self._task_tools.set_create_task_fn(fn)
 
     def set_workflow_service(self, service) -> None:
-        """Injeta o serviço de workflows usado pelas tools workflows_*."""
+        """Injeta o serviço de workflows usado pelas tools de workflow."""
         self._wiring.workflow_service = service
         self._workflow_tools.set_workflow_service(service)
 
     def is_workflows_available(self) -> bool:
-        """Indica se as tools workflows_* estão ligadas ao serviço da aplicação."""
+        """Indica se as tools de workflow estão ligadas ao serviço da aplicação."""
         return self._workflow_tools.is_workflows_available()
 
     def is_tasks_available(self) -> bool:
-        """Indica se a tool tasks_create está ligada ao serviço da aplicação."""
+        """Indica se a tool create_task está ligada ao serviço da aplicação."""
         return self._task_tools.is_tasks_available()
 
     def set_delegation_run_lookup(self, fn) -> None:
-        """Injeta lookup do run ao vivo de delegações para o tasks_list.
+        """Injeta lookup do run ao vivo de delegações para o list_tasks.
 
         Assinatura esperada: fn(delegation_id: str) -> dict | None
         """
@@ -403,16 +403,16 @@ class ToolExecutor:
         self._host_tools._set_cancel_checker(fn)
 
     def set_agent_cleanup_callback(self, fn) -> None:
-        """Injeta callback para limpeza do estado de render após tasks_delegate.
+        """Injeta callback para limpeza do estado de render após delegate_task.
 
         Assinatura esperada: fn(agent_name: str) -> None
-        Chamado após cada step de tasks_delegate para limpar streams transitórios.
+        Chamado após cada step de delegate_task para limpar streams transitórios.
         """
         self._wiring.agent_cleanup_callback = fn
         self._delegate_tools.set_cleanup_callback(fn)
 
     def is_delegate_available(self) -> bool:
-        """Indica se a tool tasks_delegate está operável no contexto atual."""
+        """Indica se a tool delegate_task está operável no contexto atual."""
         return self._delegate_tools.is_delegate_available()
 
     def set_ask_user_fn(self, fn) -> None:
@@ -439,18 +439,18 @@ class ToolExecutor:
         """Indica se update_shared_state está operável no contexto atual."""
         return self._state_tools.is_update_state_available()
 
-    def set_tui_screenshot_provider(self, provider) -> None:
+    def set_capture_tui_screenshot_provider(self, provider) -> None:
         """Injeta a captura de tela da TUI (``TuiScreenshotProvider``).
 
         Só o wiring da aplicação injeta, e só com ``--debug`` e a interface
-        Textual ativa; sem provider a tool ``tui_screenshot`` sai do catálogo.
+        Textual ativa; sem provider a tool ``capture_tui_screenshot`` sai do catálogo.
         """
-        self._wiring.tui_screenshot_provider = provider
+        self._wiring.capture_tui_screenshot_provider = provider
         self._tui_tools.set_screenshot_provider(provider)
 
-    def is_tui_screenshot_available(self) -> bool:
-        """Indica se tui_screenshot está operável no contexto atual."""
-        return self._tui_tools.is_tui_screenshot_available()
+    def is_capture_tui_screenshot_available(self) -> bool:
+        """Indica se capture_tui_screenshot está operável no contexto atual."""
+        return self._tui_tools.is_capture_tui_screenshot_available()
 
     def execute(self, call: ToolCall, progress_callback: Callable[[str], None] | None = None) -> ToolResult:
         """Executa um ToolCall com política de aprovação.

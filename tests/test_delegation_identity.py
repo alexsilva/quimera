@@ -120,13 +120,13 @@ class TestDelegateStepIdentity:
         tools, fn = self._tools(tmp_path)
         context = TrustedToolExecutionContext(agent_name="claude", run_id="run-1")
         call = ToolCall(
-            name="tasks_delegate",
+            name="delegate_task",
             arguments={"target_agent": "codex", "request": "faz"},
             call_id="call_7",
             metadata={"trusted_context": context},
         )
 
-        tools.tasks_delegate(call)
+        tools.delegate_task(call)
 
         delegation = fn.call_args.kwargs["delegation"]
         assert delegation["tool_call_id"] == "call_7"
@@ -137,12 +137,12 @@ class TestDelegateStepIdentity:
         tools, fn = self._tools(tmp_path)
         context = TrustedToolExecutionContext(agent_name="claude", run_id="run-2")
         call = ToolCall(
-            name="tasks_delegate",
+            name="delegate_task",
             arguments={"target_agent": "codex", "request": "faz"},
             metadata={"trusted_context": context, "tool_call_id": "mcp:run-2:4"},
         )
 
-        tools.tasks_delegate(call)
+        tools.delegate_task(call)
 
         assert fn.call_args.kwargs["delegation"]["tool_call_id"] == "mcp:run-2:4"
 
@@ -150,7 +150,7 @@ class TestDelegateStepIdentity:
         tools, fn = self._tools(tmp_path)
         context = TrustedToolExecutionContext(agent_name="claude", run_id="run-3")
         call = ToolCall(
-            name="tasks_delegate",
+            name="delegate_task",
             arguments={
                 "target_agent": "codex",
                 "request": "primeiro",
@@ -160,7 +160,7 @@ class TestDelegateStepIdentity:
             metadata={"trusted_context": context},
         )
 
-        tools.tasks_delegate(call)
+        tools.delegate_task(call)
 
         delegations = [c.kwargs["delegation"] for c in fn.call_args_list]
         assert sorted(d["step_index"] for d in delegations) == [0, 1]

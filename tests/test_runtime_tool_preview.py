@@ -83,16 +83,16 @@ class TestApprovalPreview(unittest.TestCase):
         self.assertIn("foo", result)
         self.assertIn("/src", result)
 
-    def test_web_search_defaults(self):
-        result = ToolPreview.build("web_search", {"query": "test"}, context="approval")
+    def test_search_web_defaults(self):
+        result = ToolPreview.build("search_web", {"query": "test"}, context="approval")
         self.assertIn("5", result)
 
-    def test_git_add_approval_preview_is_compact(self):
-        result = ToolPreview.build("git_add", {"paths": "."}, context="approval")
+    def test_stage_git_files_approval_preview_is_compact(self):
+        result = ToolPreview.build("stage_git_files", {"paths": "."}, context="approval")
         self.assertEqual("git add: .", result)
 
-    def test_git_add_approval_preview_formats_multiple_paths(self):
-        result = ToolPreview.build("git_add", {"paths": ["a.py", "b.py"]}, context="approval")
+    def test_stage_git_files_approval_preview_formats_multiple_paths(self):
+        result = ToolPreview.build("stage_git_files", {"paths": ["a.py", "b.py"]}, context="approval")
         self.assertEqual("git add: a.py, b.py", result)
 
     def test_unknown_truncates(self):

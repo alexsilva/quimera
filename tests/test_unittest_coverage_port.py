@@ -371,9 +371,9 @@ class PolicyCoverageTests(unittest.TestCase):
 
     def test_policy_validation_paths_and_disabled_tools(self):
         """Verifica que Test policy validation paths and disabled tools."""
-        self.policy.validate(ToolCall(name="tasks_list", arguments={"job_id": 1}))
-        self.policy.validate(ToolCall(name="jobs_list", arguments={}))
-        self.policy.validate(ToolCall(name="jobs_get", arguments={}))
+        self.policy.validate(ToolCall(name="list_tasks", arguments={"job_id": 1}))
+        self.policy.validate(ToolCall(name="list_jobs", arguments={}))
+        self.policy.validate(ToolCall(name="get_job", arguments={}))
         self.policy.validate(ToolCall(name="list_files", arguments={"path": "."}))
         self.policy.validate(ToolCall(name="read_file", arguments={"path": "file.txt"}))
         self.policy.validate(ToolCall(name="write_file", arguments={"path": "out.txt", "content": "ok"}))
@@ -670,27 +670,27 @@ class TaskToolsCoverageTests(unittest.TestCase):
     def test_list_jobs_tasks_and_get_job_paths(self):
         """Verifica que Test list jobs tasks and get job paths."""
         with patch("quimera.runtime.tools.tasks._list_tasks", return_value=[{"id": 1}]):
-            tasks = self.tools.tasks_list(ToolCall(name="tasks_list", arguments={"status": "approved"}))
+            tasks = self.tools.list_tasks(ToolCall(name="list_tasks", arguments={"status": "approved"}))
         self.assertEqual(json.loads(tasks.content)["items"], [{"id": 1}])
         with patch("quimera.runtime.tools.tasks._list_tasks", side_effect=RuntimeError("boom")):
-            failed_tasks = self.tools.tasks_list(ToolCall(name="tasks_list", arguments={}))
+            failed_tasks = self.tools.list_tasks(ToolCall(name="list_tasks", arguments={}))
         self.assertFalse(failed_tasks.ok)
         with patch("quimera.runtime.tools.tasks._list_jobs", return_value=[{"id": 2}]):
-            jobs = self.job_tools.jobs_list(ToolCall(name="jobs_list", arguments={"status": "planning"}))
+            jobs = self.job_tools.list_jobs(ToolCall(name="list_jobs", arguments={"status": "planning"}))
         self.assertEqual(json.loads(jobs.content)["items"], [{"id": 2}])
         with patch("quimera.runtime.tools.tasks._list_jobs", side_effect=RuntimeError("boom")):
-            failed_jobs = self.job_tools.jobs_list(ToolCall(name="jobs_list", arguments={}))
+            failed_jobs = self.job_tools.list_jobs(ToolCall(name="list_jobs", arguments={}))
         self.assertFalse(failed_jobs.ok)
         with patch.object(self.job_tools, "_resolve_job_id", return_value=None):
-            missing_job = self.job_tools.jobs_get(ToolCall(name="jobs_get", arguments={}))
+            missing_job = self.job_tools.get_job(ToolCall(name="get_job", arguments={}))
         self.assertFalse(missing_job.ok)
         with patch.object(self.job_tools, "_resolve_job_id", return_value=1), patch(
                 "quimera.runtime.tools.tasks._get_job", return_value=None
         ):
-            null_job = self.job_tools.jobs_get(ToolCall(name="jobs_get", arguments={}))
+            null_job = self.job_tools.get_job(ToolCall(name="get_job", arguments={}))
         self.assertEqual(null_job.content, "null")
         with patch.object(self.job_tools, "_resolve_job_id", return_value=1), patch(
                 "quimera.runtime.tools.tasks._get_job", side_effect=RuntimeError("boom")
         ):
-            failed_job = self.job_tools.jobs_get(ToolCall(name="jobs_get", arguments={}))
+            failed_job = self.job_tools.get_job(ToolCall(name="get_job", arguments={}))
         self.assertFalse(failed_job.ok)

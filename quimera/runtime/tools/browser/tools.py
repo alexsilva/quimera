@@ -19,20 +19,20 @@ _logger = logging.getLogger(__name__)
 
 
 _BROWSER_TOOL_NAMES = (
-    "browser_start",
-    "browser_status",
-    "browser_close",
-    "browser_navigate",
-    "browser_snapshot",
-    "browser_click",
-    "browser_type",
-    "browser_press",
-    "browser_mouse",
-    "browser_wait",
-    "browser_evaluate",
-    "browser_screenshot",
-    "browser_console",
-    "browser_network",
+    "start_browser",
+    "get_browser_status",
+    "close_browser",
+    "navigate_browser",
+    "get_page_snapshot",
+    "click_element",
+    "type_text",
+    "press_key",
+    "control_mouse",
+    "wait_for_condition",
+    "evaluate_javascript",
+    "capture_page_screenshot",
+    "read_console_logs",
+    "read_network_requests",
 )
 
 
@@ -57,7 +57,23 @@ def _resolve_screenshot_output_path(
 class BrowserTool(
     ToolBase,
     tool_prefix="browser",
-    tool_public_methods=("shutdown",),
+    tool_public_methods=(
+        "shutdown",
+        "start_browser",
+        "get_browser_status",
+        "close_browser",
+        "navigate_browser",
+        "get_page_snapshot",
+        "click_element",
+        "type_text",
+        "press_key",
+        "control_mouse",
+        "wait_for_condition",
+        "evaluate_javascript",
+        "capture_page_screenshot",
+        "read_console_logs",
+        "read_network_requests",
+    ),
 ):
     """Persistent browser sessions for UI, canvas, console and network tests."""
 
@@ -79,20 +95,20 @@ class BrowserTool(
         if service is not None:
             service.shutdown()
 
-    def browser_start(self, call: ToolCall) -> ToolResult:
+    def start_browser(self, call: ToolCall) -> ToolResult:
         return self._execute(call, "start", timeout_seconds=75)
 
-    def browser_status(self, call: ToolCall) -> ToolResult:
+    def get_browser_status(self, call: ToolCall) -> ToolResult:
         return self._execute(call, "status")
 
-    def browser_close(self, call: ToolCall) -> ToolResult:
+    def close_browser(self, call: ToolCall) -> ToolResult:
         return self._execute(call, "close")
 
-    def browser_navigate(self, call: ToolCall) -> ToolResult:
+    def navigate_browser(self, call: ToolCall) -> ToolResult:
         timeout = self._tool_timeout(call, default_ms=30_000)
         return self._execute(call, "navigate", timeout_seconds=timeout)
 
-    def browser_snapshot(self, call: ToolCall) -> ToolResult:
+    def get_page_snapshot(self, call: ToolCall) -> ToolResult:
         result = self._execute(call, "snapshot")
         if not result.ok:
             return result
@@ -114,29 +130,29 @@ class BrowserTool(
         result.content = "\n".join(lines).strip()
         return result
 
-    def browser_click(self, call: ToolCall) -> ToolResult:
+    def click_element(self, call: ToolCall) -> ToolResult:
         return self._execute(call, "click")
 
-    def browser_type(self, call: ToolCall) -> ToolResult:
+    def type_text(self, call: ToolCall) -> ToolResult:
         return self._execute(call, "type")
 
-    def browser_press(self, call: ToolCall) -> ToolResult:
+    def press_key(self, call: ToolCall) -> ToolResult:
         return self._execute(call, "press")
 
-    def browser_mouse(self, call: ToolCall) -> ToolResult:
+    def control_mouse(self, call: ToolCall) -> ToolResult:
         return self._execute(call, "mouse")
 
-    def browser_wait(self, call: ToolCall) -> ToolResult:
+    def wait_for_condition(self, call: ToolCall) -> ToolResult:
         timeout = self._tool_timeout(call, default_ms=15_000)
         return self._execute(call, "wait", timeout_seconds=timeout)
 
-    def browser_evaluate(self, call: ToolCall) -> ToolResult:
+    def evaluate_javascript(self, call: ToolCall) -> ToolResult:
         result = self._execute(call, "evaluate")
         if result.ok:
             result.content = json.dumps(result.data.get("value"), ensure_ascii=False, indent=2)
         return result
 
-    def browser_screenshot(self, call: ToolCall) -> ToolResult:
+    def capture_page_screenshot(self, call: ToolCall) -> ToolResult:
         arguments = dict(call.arguments)
         session_id = str(arguments.get("session_id", "browser"))
         raw_path = str(arguments.get("path") or "").strip()
@@ -195,13 +211,13 @@ class BrowserTool(
                 )
         return result
 
-    def browser_console(self, call: ToolCall) -> ToolResult:
+    def read_console_logs(self, call: ToolCall) -> ToolResult:
         result = self._execute(call, "console")
         if result.ok:
             result.content = self._format_events(result.data.get("events", []))
         return result
 
-    def browser_network(self, call: ToolCall) -> ToolResult:
+    def read_network_requests(self, call: ToolCall) -> ToolResult:
         result = self._execute(call, "network")
         if result.ok:
             result.content = self._format_events(result.data.get("events", []))
@@ -277,67 +293,67 @@ class BrowserToolValidator(ValidatableTool):
     _MOUSE_ACTIONS: ClassVar[set[str]] = {"move", "down", "up", "click", "wheel"}
     _BUTTONS: ClassVar[set[str]] = {"left", "middle", "right"}
 
-    def _validate_browser_start(self, call: ToolCall) -> None:
+    def _validate_start_browser(self, call: ToolCall) -> None:
         if call.arguments.get("url"):
             self._validate_url(str(call.arguments["url"]))
         self._validate_viewport(call)
         self._validate_wait_until(call)
 
-    def _validate_browser_status(self, call: ToolCall) -> None:
+    def _validate_get_browser_status(self, call: ToolCall) -> None:
         return None
 
-    def _validate_browser_close(self, call: ToolCall) -> None:
+    def _validate_close_browser(self, call: ToolCall) -> None:
         self._validate_session(call)
 
-    def _validate_browser_navigate(self, call: ToolCall) -> None:
+    def _validate_navigate_browser(self, call: ToolCall) -> None:
         self._validate_session(call)
         self._validate_url(str(call.arguments.get("url", "")))
         self._validate_wait_until(call)
 
-    def _validate_browser_snapshot(self, call: ToolCall) -> None:
+    def _validate_get_page_snapshot(self, call: ToolCall) -> None:
         self._validate_session(call)
         self._validate_optional_selector(call)
 
-    def _validate_browser_click(self, call: ToolCall) -> None:
+    def _validate_click_element(self, call: ToolCall) -> None:
         self._validate_session(call)
         selector = str(call.arguments.get("selector", "")).strip()
         has_coordinates = "x" in call.arguments and "y" in call.arguments
         if not selector and not has_coordinates:
-            raise ToolPolicyError("browser_click requer 'selector' ou coordenadas 'x' e 'y'")
+            raise ToolPolicyError("click_element requer 'selector' ou coordenadas 'x' e 'y'")
         self._validate_button(call)
 
-    def _validate_browser_type(self, call: ToolCall) -> None:
+    def _validate_type_text(self, call: ToolCall) -> None:
         self._validate_session(call)
         self._require_text(call, "selector")
         if "text" not in call.arguments:
-            raise ToolPolicyError("browser_type requer 'text'")
+            raise ToolPolicyError("type_text requer 'text'")
 
-    def _validate_browser_press(self, call: ToolCall) -> None:
+    def _validate_press_key(self, call: ToolCall) -> None:
         self._validate_session(call)
         self._require_text(call, "key")
         self._validate_optional_selector(call)
 
-    def _validate_browser_mouse(self, call: ToolCall) -> None:
+    def _validate_control_mouse(self, call: ToolCall) -> None:
         self._validate_session(call)
         action = str(call.arguments.get("action", ""))
         if action not in self._MOUSE_ACTIONS:
-            raise ToolPolicyError(f"browser_mouse action deve ser uma de {sorted(self._MOUSE_ACTIONS)}")
+            raise ToolPolicyError(f"control_mouse action deve ser uma de {sorted(self._MOUSE_ACTIONS)}")
         if action in {"move", "click"} and not {"x", "y"} <= call.arguments.keys():
-            raise ToolPolicyError(f"browser_mouse action={action} requer x e y")
+            raise ToolPolicyError(f"control_mouse action={action} requer x e y")
         self._validate_button(call)
 
-    def _validate_browser_wait(self, call: ToolCall) -> None:
+    def _validate_wait_for_condition(self, call: ToolCall) -> None:
         self._validate_session(call)
         self._validate_optional_selector(call)
         state = str(call.arguments.get("state", "visible"))
         if state not in {"attached", "detached", "visible", "hidden"}:
-            raise ToolPolicyError("browser_wait state inválido")
+            raise ToolPolicyError("wait_for_condition state inválido")
 
-    def _validate_browser_evaluate(self, call: ToolCall) -> None:
+    def _validate_evaluate_javascript(self, call: ToolCall) -> None:
         self._validate_session(call)
         self._require_text(call, "expression")
 
-    def _validate_browser_screenshot(self, call: ToolCall) -> None:
+    def _validate_capture_page_screenshot(self, call: ToolCall) -> None:
         self._validate_session(call)
         self._validate_optional_selector(call)
         raw_path = str(call.arguments.get("path", "")).strip()
@@ -352,10 +368,10 @@ class BrowserToolValidator(ValidatableTool):
                 raw_path,
             )
 
-    def _validate_browser_console(self, call: ToolCall) -> None:
+    def _validate_read_console_logs(self, call: ToolCall) -> None:
         self._validate_session(call)
 
-    def _validate_browser_network(self, call: ToolCall) -> None:
+    def _validate_read_network_requests(self, call: ToolCall) -> None:
         self._validate_session(call)
 
     def _validate_session(self, call: ToolCall) -> None:
@@ -392,7 +408,7 @@ class BrowserToolValidator(ValidatableTool):
         for name, minimum, maximum in (("width", 240, 7680), ("height", 200, 4320)):
             value = int(call.arguments.get(name, 1280 if name == "width" else 720))
             if not minimum <= value <= maximum:
-                raise ToolPolicyError(f"browser_start {name} deve estar entre {minimum} e {maximum}")
+                raise ToolPolicyError(f"start_browser {name} deve estar entre {minimum} e {maximum}")
 
     def _validate_wait_until(self, call: ToolCall) -> None:
         value = str(call.arguments.get("wait_until", "load"))

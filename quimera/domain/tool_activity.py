@@ -21,36 +21,36 @@ class ToolActivityCategory(str, Enum):
 # Os conjuntos cobrem as tools do runtime e os nomes nativos dos CLIs (Claude
 # Code, Codex, OpenCode, compat), sempre comparados após normalize_tool_name.
 INSPECTION_TOOLS = frozenset({
-    "read_file", "list_files", "grep_search", "git_status", "git_diff",
-    "git_log", "git_branch", "browser_status", "browser_network",
-    "tui_screenshot",
+    "read_file", "list_files", "grep_search", "get_git_status", "get_git_diff",
+    "get_git_log", "list_git_branches", "get_browser_status", "read_network_requests",
+    "capture_tui_screenshot",
     "read", "view", "cat", "readfile", "glob", "find_files", "ls", "grep",
     "search", "search_files", "find_in_files", "rg", "inspect_symbols",
-    "host_processes", "host_memory", "host_process_inspect", "host_process_sample",
-    "tasks_list", "jobs_list", "jobs_get", "todo_list", "memory_retrieve",
-    "memory_list_namespaces", "browser_snapshot", "browser_console", "tool_search",
+    "list_host_processes", "get_host_memory", "inspect_host_process", "sample_host_process",
+    "list_tasks", "list_jobs", "get_job", "list_todos", "retrieve_memory",
+    "list_memory_namespaces", "get_page_snapshot", "read_console_logs", "search_tools",
 })
 MODIFICATION_TOOLS = frozenset({
     "apply_patch", "write_file", "remove_file",
     "write", "edit", "edit_file", "multiedit", "str_replace_editor",
     "str_replace_based_edit_tool", "create", "create_file", "overwrite",
-    "writefile", "editfile", "notebookedit", "replace_text", "todo_write",
-    "memory_save", "memory_delete", "update_shared_state",
+    "writefile", "editfile", "notebookedit", "replace_text", "write_todos",
+    "save_memory", "delete_memory", "update_shared_state",
 })
 VERSION_CONTROL_TOOLS = frozenset({
-    "git_add", "git_commit", "git_checkout", "git_push", "git_fetch",
+    "stage_git_files", "create_git_commit", "checkout_git_branch", "push_git_commits", "fetch_git_remote",
 })
 RESEARCH_TOOLS = frozenset({
-    "web_search", "web_fetch", "browser_start", "browser_open",
-    "browser_click", "browser_screenshot",
+    "search_web", "fetch_webpage", "start_browser", "browser_open",
+    "click_element", "capture_page_screenshot",
     "websearch", "search_web", "brave_search", "google", "webfetch", "fetch",
-    "http_get", "curl", "http_request", "browser_navigate", "browser_type",
-    "browser_press", "browser_mouse", "browser_evaluate", "browser_wait",
+    "http_get", "curl", "send_http_request", "navigate_browser", "type_text",
+    "press_key", "control_mouse", "evaluate_javascript", "wait_for_condition",
 })
-# Tools que põem trabalho em movimento em outros agentes. workflows_create fica
+# Tools que põem trabalho em movimento em outros agentes. create_workflow fica
 # de fora: só publica a definição, sem disparar execução.
 DELEGATION_TOOLS = frozenset({
-    "tasks_delegate", "tasks_create", "workflows_start", "workflows_replan",
+    "delegate_task", "create_task", "start_workflow", "replan_workflow",
     "task", "agent", "delegate",
 })
 COMMAND_TOOLS = frozenset({

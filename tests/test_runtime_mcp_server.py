@@ -102,7 +102,7 @@ class TestOpenaiSchemaToMcp:
     def test_annotations_keep_network_and_mutation_risk_explicit(self):
         web = _openai_schema_to_mcp({
             "type": "function",
-            "function": {"name": "web_search", "description": "", "parameters": {}},
+            "function": {"name": "search_web", "description": "", "parameters": {}},
         })
         shell = _openai_schema_to_mcp({
             "type": "function",
@@ -365,13 +365,13 @@ class TestToolsCall:
             "id": 11,
             "method": "tools/call",
             "params": {
-                "name": "tasks_create",
+                "name": "create_task",
                 "arguments": {"description": "não deve executar"},
             },
         })
 
         assert resp["error"]["code"] == -32602
-        assert resp["error"]["message"] == "Unknown tool: tasks_create"
+        assert resp["error"]["message"] == "Unknown tool: create_task"
 
     def test_shutdown_signals_running_tool_before_waiting(self):
         executor = _make_executor(tool_names=["read_file"])

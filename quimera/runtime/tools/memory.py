@@ -12,7 +12,16 @@ from ..policy import ToolPolicyError
 from .base import ToolBase, ValidatableTool
 
 
-class MemoryTools(ToolBase, tool_prefix="memory"):
+class MemoryTools(
+    ToolBase,
+    tool_prefix="memory",
+    tool_public_methods=(
+        "save_memory",
+        "retrieve_memory",
+        "delete_memory",
+        "list_memory_namespaces",
+    ),
+):
     """Expõe memória estruturada por workspace via memory.json interno."""
 
     def __init__(self, config: ToolRuntimeConfig) -> None:
@@ -20,7 +29,7 @@ class MemoryTools(ToolBase, tool_prefix="memory"):
         super().__init__(config)
         self._store: WorkspaceMemoryStore | None = None
 
-    def memory_save(self, call: ToolCall) -> ToolResult:
+    def save_memory(self, call: ToolCall) -> ToolResult:
         """Persiste um valor no store de memória do workspace."""
         try:
             store = self._get_store()
@@ -45,7 +54,7 @@ class MemoryTools(ToolBase, tool_prefix="memory"):
         }
         return ToolResult(ok=True, tool_name=call.name, content=str(payload), data=payload)
 
-    def memory_retrieve(self, call: ToolCall) -> ToolResult:
+    def retrieve_memory(self, call: ToolCall) -> ToolResult:
         """Recupera entradas do store de memória do workspace."""
         try:
             store = self._get_store()
@@ -67,7 +76,7 @@ class MemoryTools(ToolBase, tool_prefix="memory"):
         return ToolResult(ok=True, tool_name=call.name, content=str(payload), data=payload)
 
 
-    def memory_delete(self, call: ToolCall) -> ToolResult:
+    def delete_memory(self, call: ToolCall) -> ToolResult:
         """Remove uma chave ou um namespace inteiro da memória."""
         try:
             store = self._get_store()
@@ -80,7 +89,7 @@ class MemoryTools(ToolBase, tool_prefix="memory"):
         payload = {"ok": True, **result}
         return ToolResult(ok=True, tool_name=call.name, content=str(payload), data=payload)
 
-    def memory_list_namespaces(self, call: ToolCall) -> ToolResult:
+    def list_memory_namespaces(self, call: ToolCall) -> ToolResult:
         """Lista namespaces ativos e quantidade de chaves."""
         try:
             store = self._get_store()
@@ -118,76 +127,76 @@ class MemoryToolsValidator(ValidatableTool):
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-"
     )
 
-    def _validate_memory_save(self, call: ToolCall) -> None:
-        """Valida memory_save: namespace, key e value obrigatórios e seguros."""
+    def _validate_save_memory(self, call: ToolCall) -> None:
+        """Valida save_memory: namespace, key e value obrigatórios e seguros."""
         namespace = call.arguments.get("namespace")
         key = call.arguments.get("key")
         if not isinstance(namespace, str) or not namespace.strip():
-            raise ToolPolicyError("memory_save requer 'namespace' não vazio")
+            raise ToolPolicyError("save_memory requer 'namespace' não vazio")
         if not isinstance(key, str) or not key.strip():
-            raise ToolPolicyError("memory_save requer 'key' não vazio")
+            raise ToolPolicyError("save_memory requer 'key' não vazio")
         self._validate_memory_token(namespace, field_name="namespace")
         self._validate_memory_token(key, field_name="key")
         if "value" not in call.arguments:
-            raise ToolPolicyError("memory_save requer 'value'")
+            raise ToolPolicyError("save_memory requer 'value'")
         try:
             serialized = json.dumps(call.arguments.get("value"), ensure_ascii=False)
         except (TypeError, ValueError) as exc:
-            raise ToolPolicyError("memory_save requer 'value' JSON-serializable") from exc
+            raise ToolPolicyError("save_memory requer 'value' JSON-serializable") from exc
         if len(serialized.encode("utf-8")) > 32_000:
             raise ToolPolicyError(
-                "memory_save rejeitou value grande demais; limite de 32000 bytes serializados"
+                "save_memory rejeitou value grande demais; limite de 32000 bytes serializados"
             )
         ttl = call.arguments.get("ttl_seconds")
         if ttl is not None:
             try:
                 ttl_int = int(ttl)
             except (TypeError, ValueError) as exc:
-                raise ToolPolicyError("memory_save.ttl_seconds deve ser inteiro positivo") from exc
+                raise ToolPolicyError("save_memory.ttl_seconds deve ser inteiro positivo") from exc
             if ttl_int <= 0:
-                raise ToolPolicyError("memory_save.ttl_seconds deve ser inteiro positivo")
-        self._validate_tags_argument(call.arguments.get("tags"), tool_name="memory_save")
+                raise ToolPolicyError("save_memory.ttl_seconds deve ser inteiro positivo")
+        self._validate_tags_argument(call.arguments.get("tags"), tool_name="save_memory")
 
-    def _validate_memory_retrieve(self, call: ToolCall) -> None:
-        """Valida memory_retrieve: campos opcionais devem ser strings seguras."""
+    def _validate_retrieve_memory(self, call: ToolCall) -> None:
+        """Valida retrieve_memory: campos opcionais devem ser strings seguras."""
         namespace = call.arguments.get("namespace")
         key = call.arguments.get("key")
         prefix = call.arguments.get("prefix")
         if namespace is not None:
             if not isinstance(namespace, str) or not namespace.strip():
-                raise ToolPolicyError("memory_retrieve.namespace deve ser string não vazia")
+                raise ToolPolicyError("retrieve_memory.namespace deve ser string não vazia")
             self._validate_memory_token(namespace, field_name="namespace")
         if key is not None:
             if not isinstance(key, str) or not key.strip():
-                raise ToolPolicyError("memory_retrieve.key deve ser string não vazia")
+                raise ToolPolicyError("retrieve_memory.key deve ser string não vazia")
             self._validate_memory_token(key, field_name="key")
         if prefix is not None:
             if not isinstance(prefix, str) or not prefix.strip():
-                raise ToolPolicyError("memory_retrieve.prefix deve ser string não vazia")
+                raise ToolPolicyError("retrieve_memory.prefix deve ser string não vazia")
             self._validate_memory_token(prefix, field_name="prefix")
-        self._validate_tags_argument(call.arguments.get("tags"), tool_name="memory_retrieve")
+        self._validate_tags_argument(call.arguments.get("tags"), tool_name="retrieve_memory")
         limit = call.arguments.get("limit")
         if limit is not None:
             try:
                 limit_int = int(limit)
             except (TypeError, ValueError) as exc:
-                raise ToolPolicyError("memory_retrieve.limit deve ser inteiro positivo") from exc
+                raise ToolPolicyError("retrieve_memory.limit deve ser inteiro positivo") from exc
             if limit_int <= 0:
-                raise ToolPolicyError("memory_retrieve.limit deve ser inteiro positivo")
+                raise ToolPolicyError("retrieve_memory.limit deve ser inteiro positivo")
 
 
-    def _validate_memory_delete(self, call: ToolCall) -> None:
+    def _validate_delete_memory(self, call: ToolCall) -> None:
         namespace = call.arguments.get("namespace")
         if not isinstance(namespace, str) or not namespace.strip():
-            raise ToolPolicyError("memory_delete requer 'namespace' não vazio")
+            raise ToolPolicyError("delete_memory requer 'namespace' não vazio")
         self._validate_memory_token(namespace, field_name="namespace")
         key = call.arguments.get("key")
         if key is not None:
             if not isinstance(key, str) or not key.strip():
-                raise ToolPolicyError("memory_delete.key deve ser string não vazia")
+                raise ToolPolicyError("delete_memory.key deve ser string não vazia")
             self._validate_memory_token(key, field_name="key")
 
-    def _validate_memory_list_namespaces(self, call: ToolCall) -> None:
+    def _validate_list_memory_namespaces(self, call: ToolCall) -> None:
         return
 
     def _validate_tags_argument(self, tags, *, tool_name: str) -> None:
@@ -215,10 +224,10 @@ class MemoryToolsValidator(ValidatableTool):
 
 
 _MEMORY_TOOL_NAMES = [
-    "memory_save",
-    "memory_retrieve",
-    "memory_delete",
-    "memory_list_namespaces",
+    "save_memory",
+    "retrieve_memory",
+    "delete_memory",
+    "list_memory_namespaces",
 ]
 
 

@@ -223,7 +223,7 @@ Há dois caminhos de execução, cada um com limite próprio em
 - **agentes MCP/CLI**: requisições `tools/call` simultâneas são submetidas ao
   pool do servidor e podem progredir em paralelo, inclusive pela mesma conexão.
   O pool tem `mcp_tool_pool_workers` workers (padrão: 4) e é compartilhado por
-  todos os agentes conectados à sessão. `tasks_delegate` aguarda o agente filho em um
+  todos os agentes conectados à sessão. `delegate_task` aguarda o agente filho em um
   pool separado, para não ocupar os workers de que as tools do filho precisam;
 - **backends nativos de API** (`openai_compat`, Codex Cloud e Claude Cloud):
   quando um turno do modelo contém várias tool calls, runs adjacentes marcadas
@@ -266,41 +266,41 @@ um resultado sem evento de início ainda gera evidência com o mesmo ID.
 | `write_stdin` | Escreve no stdin de sessão aberta por `exec_command`. |
 | `poll_command_session` | Consulta stdout/stderr incremental de sessão aberta, sem escrever no stdin. |
 | `close_command_session` | Fecha sessão persistente de comando. |
-| `git_status`, `git_diff`, `git_log`, `git_add`, `git_commit`, `git_branch`, `git_checkout`, `git_fetch`, `git_push` | Operações git estruturadas no repositório do workspace. |
-| `browser_start`, `browser_navigate`, `browser_click`, `browser_type`, `browser_press`, `browser_mouse`, `browser_wait`, `browser_snapshot`, `browser_screenshot`, `browser_console`, `browser_network`, `browser_evaluate`, `browser_status`, `browser_close` | Automação de navegador (Chrome/Chromium via Playwright, extra `browser`); screenshots são salvos por sessão no diretório de artefatos do workspace. |
-| `tui_screenshot` | Diagnóstico da TUI Textual, só com `--debug`: captura a tela atual em texto (as linhas que o humano vê) com a geometria do feed (`scroll_y`, `max_scroll_y`, `container_height`, `slots`, `first_slot_y`) e salva o SVG em `data/logs/render/screenshots/` da sessão. Fora do debug, ou sem a TUI, a tool não entra no catálogo. |
-| `tasks_create` | Cria uma task pelo fluxo do `/task`: o roteador escolhe o executor e outro agente revisa. |
-| `tasks_list` | Lista tasks com filtros, mais recentes primeiro; sem filtro, lista o job atual. Pagina com `limit` (padrão 20) e `offset`; o `content` traz `items`, `total` e `next_offset`. Como o `offset` reflete o estado de cada chamada, mudanças entre páginas podem deslocar itens. |
-| `tasks_cancel` | Cancela uma delegação em execução (apenas quem delegou, ou o humano). |
-| `jobs_list` | Lista jobs, mais recentes primeiro. Pagina com `limit` (padrão 20) e `offset`; o `content` traz `items`, `total` e `next_offset`, e `truncated` indica que há página seguinte. Como o `offset` reflete o estado de cada chamada, mudanças entre páginas podem deslocar itens. |
-| `jobs_get` | Obtém detalhes de job. |
+| `get_git_status`, `get_git_diff`, `get_git_log`, `stage_git_files`, `create_git_commit`, `list_git_branches`, `checkout_git_branch`, `fetch_git_remote`, `push_git_commits` | Operações git estruturadas no repositório do workspace. |
+| `start_browser`, `navigate_browser`, `click_element`, `type_text`, `press_key`, `control_mouse`, `wait_for_condition`, `get_page_snapshot`, `capture_page_screenshot`, `read_console_logs`, `read_network_requests`, `evaluate_javascript`, `get_browser_status`, `close_browser` | Automação de navegador (Chrome/Chromium via Playwright, extra `browser`); screenshots são salvos por sessão no diretório de artefatos do workspace. |
+| `capture_tui_screenshot` | Diagnóstico da TUI Textual, só com `--debug`: captura a tela atual em texto (as linhas que o humano vê) com a geometria do feed (`scroll_y`, `max_scroll_y`, `container_height`, `slots`, `first_slot_y`) e salva o SVG em `data/logs/render/screenshots/` da sessão. Fora do debug, ou sem a TUI, a tool não entra no catálogo. |
+| `create_task` | Cria uma task pelo fluxo do `/task`: o roteador escolhe o executor e outro agente revisa. |
+| `list_tasks` | Lista tasks com filtros, mais recentes primeiro; sem filtro, lista o job atual. Pagina com `limit` (padrão 20) e `offset`; o `content` traz `items`, `total` e `next_offset`. Como o `offset` reflete o estado de cada chamada, mudanças entre páginas podem deslocar itens. |
+| `cancel_task` | Cancela uma delegação em execução (apenas quem delegou, ou o humano). |
+| `list_jobs` | Lista jobs, mais recentes primeiro. Pagina com `limit` (padrão 20) e `offset`; o `content` traz `items`, `total` e `next_offset`, e `truncated` indica que há página seguinte. Como o `offset` reflete o estado de cada chamada, mudanças entre páginas podem deslocar itens. |
+| `get_job` | Obtém detalhes de job. |
 | `list_agents` | Lista os agentes ativos na sessão atual. |
-| `web_search` | Pesquisa web via DuckDuckGo Lite. |
-| `web_fetch` | Busca URL e extrai texto. |
-| `todo_write` | Cria/atualiza TODOs da sessão. |
-| `todo_list` | Lista TODOs da sessão. |
-| `memory_save` | Salva/atualiza entrada estruturada da memória do workspace. |
-| `memory_retrieve` | Recupera memória do workspace por namespace, key, prefixo ou tags. |
+| `search_web` | Pesquisa web via DuckDuckGo Lite. |
+| `fetch_webpage` | Busca URL e extrai texto. |
+| `write_todos` | Cria/atualiza TODOs da sessão. |
+| `list_todos` | Lista TODOs da sessão. |
+| `save_memory` | Salva/atualiza entrada estruturada da memória do workspace. |
+| `retrieve_memory` | Recupera memória do workspace por namespace, key, prefixo ou tags. |
 | `update_shared_state` | Atualiza o shared state da sessão. |
 | `ask_user` | Faz uma pergunta ao usuário humano e aguarda resposta. |
-| `tasks_delegate` | Delega tarefa a um agente escolhido pelo chamador, sem fila nem revisão. |
-| `tool_search` | Habilita ferramentas diferidas sob demanda (ver seção abaixo). |
+| `delegate_task` | Delega tarefa a um agente escolhido pelo chamador, sem fila nem revisão. |
+| `search_tools` | Habilita ferramentas diferidas sob demanda (ver seção abaixo). |
 
-### Deferral de schemas e `tool_search`
+### Deferral de schemas e `search_tools`
 
-O catálogo completo (~57 tools) custa dezenas de milhares de caracteres por requisição e degrada a seleção de ferramenta em modelos de contexto curto. Com deferral ativo, o agente recebe apenas o **conjunto essencial** com schema completo (`read_file`, `list_files`, `grep_search`, `write_file`, `replace_text`, `apply_patch`, `run_shell`, `ask_user`) mais a tool `tool_search`, cuja descrição carrega um catálogo de uma linha por ferramenta diferida. Ao chamar `tool_search` (por `names` exatos e/ou `query`), o agente recebe os schemas completos e as tools ficam habilitadas para os próximos passos.
+O catálogo completo (~67 tools) custa dezenas de milhares de caracteres por requisição e degrada a seleção de ferramenta em modelos de contexto curto. Com deferral ativo, o agente recebe apenas o **conjunto essencial** com schema completo (`read_file`, `list_files`, `grep_search`, `write_file`, `replace_text`, `apply_patch`, `run_shell`, `ask_user`) mais a tool `search_tools`, cuja descrição carrega um catálogo de uma linha por ferramenta diferida. Ao chamar `search_tools` (por `names` exatos e/ou `query`), o agente recebe os schemas completos e as tools ficam habilitadas para os próximos passos.
 
 Modos via `ToolRuntimeConfig.tool_deferral`:
 
 - `off` — comportamento histórico, catálogo completo em toda requisição.
-- `api` (padrão) — ativo nos drivers que montam a própria requisição (`openai_compat` e drivers cloud, que herdam o mesmo loop de tool calling). O set de habilitadas é local ao run; o hop seguinte à chamada de `tool_search` já envia os schemas habilitados.
-- `all` — estende às conexões MCP: `tools/list` devolve a visão filtrada, o estado da conexão acumula habilitações e o servidor emite `notifications/tools/list_changed` após cada `tool_search` bem-sucedido. Exige cliente que refaça o `tools/list` (o Claude Code honra a notificação; verifique outros CLIs antes de ativar).
+- `api` (padrão) — ativo nos drivers que montam a própria requisição (`openai_compat` e drivers cloud, que herdam o mesmo loop de tool calling). O set de habilitadas é local ao run; o hop seguinte à chamada de `search_tools` já envia os schemas habilitados.
+- `all` — estende às conexões MCP: `tools/list` devolve a visão filtrada, o estado da conexão acumula habilitações e o servidor emite `notifications/tools/list_changed` após cada `search_tools` bem-sucedido. Exige cliente que refaça o `tools/list` (o Claude Code honra a notificação; verifique outros CLIs antes de ativar).
 
 Override por conexão MCP: o prelude autenticado aceita `quimera_tool_deferral: "on"|"off"` (env `QUIMERA_MCP_TOOL_DEFERRAL` no proxy stdio), permitindo testar o deferral num único agente CLI sem mudar o modo global. O override é exclusivo do socket; via HTTP vale o modo global da config.
 
-No transporte HTTP, a notificação `list_changed` só é emitida quando existe canal para entregá-la (socket ou sessão com SSE). Em POST com resposta JSON pura o servidor a suprime — o body do `tools/call` permanece um único objeto JSON — e o cliente deve refazer o `tools/list` após `tool_search`. As habilitações ficam no estado da sessão HTTP e persistem entre requests da mesma `MCP-Session-Id`.
+No transporte HTTP, a notificação `list_changed` só é emitida quando existe canal para entregá-la (socket ou sessão com SSE). Em POST com resposta JSON pura o servidor a suprime — o body do `tools/call` permanece um único objeto JSON — e o cliente deve refazer o `tools/list` após `search_tools`. As habilitações ficam no estado da sessão HTTP e persistem entre requests da mesma `MCP-Session-Id`.
 
-O deferral é **filtro de apresentação, não fronteira de segurança**: allowlist, denylist, policy e capabilities continuam aplicadas antes do filtro, e uma tool diferida continua executável por nome via `tools/call`. Em modos com `allowed_tools` (ex.: debate) que não incluam `tool_search`, o deferral se desativa sozinho e a visão volta ao catálogo filtrado completo.
+O deferral é **filtro de apresentação, não fronteira de segurança**: allowlist, denylist, policy e capabilities continuam aplicadas antes do filtro, e uma tool diferida continua executável por nome via `tools/call`. Em modos com `allowed_tools` (ex.: debate) que não incluam `search_tools`, o deferral se desativa sozinho e a visão volta ao catálogo filtrado completo.
 
 ## Política de segurança
 
@@ -352,9 +352,9 @@ ou `X-Quimera-Run`.
 
 Ferramentas de mutação podem exigir aprovação. Na app interativa, `/approve` libera a próxima mutação e `/approve-all` muda o comportamento para autoaprovação. Em execução não interativa ou MCP standalone, o handler de aprovação pode ser configurado pelo runtime.
 
-## Cross-MCP e `tasks_delegate`
+## Cross-MCP e `delegate_task`
 
-A ferramenta `tasks_delegate` permite que um agente delegue uma tarefa a outro agente do pool. Ela é útil para dividir trabalho por especialidade: arquitetura para Gemini/Claude, edição para Codex/OpenCode, revisão para agentes fortes em review. O resultado entra no fluxo da sessão e pode ser usado como evidência ou contexto para a resposta final.
+A ferramenta `delegate_task` permite que um agente delegue uma tarefa a outro agente do pool. Ela é útil para dividir trabalho por especialidade: arquitetura para Gemini/Claude, edição para Codex/OpenCode, revisão para agentes fortes em review. O resultado entra no fluxo da sessão e pode ser usado como evidência ou contexto para a resposta final.
 
 Cada delegação executa em um `AgentClient` isolado criado por chamada (dispatch de background), com cancel_event próprio: o agente delegado nunca interfere na execução ativa do agente que delegou, e delegações concorrentes não corrompem estado uma da outra. Cancelar o fluxo principal (ESC/Ctrl+C) também cancela as delegações em andamento. O client isolado herda o comportamento de pausa de idle timeout durante tools longas e o supervisor de processos da sessão, garantindo que subprocessos delegados sejam encerrados no shutdown.
 
@@ -410,8 +410,8 @@ O escopo concedido pode **restringir** o perfil de tools abaixo do configurado e
 |---|---|
 | `mcp` | Herda o perfil configurado no servidor (padrão). |
 | `mcp:read-local` | Leitura local, sem acesso à rede. |
-| `mcp:read` | Leitura local + `web_search`/`web_fetch`. |
-| `mcp:agent` | Leitura, `replace_text`, git e `tasks_delegate`. |
+| `mcp:read` | Leitura local + `search_web`/`fetch_webpage`. |
+| `mcp:agent` | Leitura, `replace_text`, git e `delegate_task`. |
 | `mcp:all` | Todas as tools publicadas pelo transporte. |
 
 As tools fora do escopo desaparecem de `tools/list` e são recusadas em `tools/call`.
@@ -500,11 +500,11 @@ quimera --mcp-http --mcp-port 9095 --mcp-http-allow-tools agent
 ```
 
 O conjunto `agent` publica apenas:
-- `list_files`, `read_file`, `grep_search`, `inspect_symbols`, `tasks_list`, `jobs_list`, `jobs_get`, `memory_retrieve`, `todo_list` (somente leitura local)
-- `git_status`, `git_log`, `git_diff`, `git_branch`, `git_fetch` (git somente leitura)
-- `web_search`, `web_fetch` (leitura de rede)
-- `tasks_create`, `tasks_delegate`, `tasks_cancel`, `list_agents` (tasks e delegação para agentes do pool)
-- `replace_text`, `memory_save` e git de mutação (`git_add`, `git_commit`, `git_checkout`, `git_push`), sujeitos a aprovação
+- `list_files`, `read_file`, `grep_search`, `inspect_symbols`, `list_tasks`, `list_jobs`, `get_job`, `retrieve_memory`, `list_todos` (somente leitura local)
+- `get_git_status`, `get_git_log`, `get_git_diff`, `list_git_branches`, `fetch_git_remote` (git somente leitura)
+- `search_web`, `fetch_webpage` (leitura de rede)
+- `create_task`, `delegate_task`, `cancel_task`, `list_agents` (tasks e delegação para agentes do pool)
+- `replace_text`, `save_memory` e git de mutação (`stage_git_files`, `create_git_commit`, `checkout_git_branch`, `push_git_commits`), sujeitos a aprovação
 
 Ferramentas de escrita ampla e shell (`run_shell`, `write_file`, `apply_patch`, `remove_file`, `exec_command`) **não são expostas** por esse conjunto.
 

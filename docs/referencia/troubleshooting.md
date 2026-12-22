@@ -171,8 +171,8 @@ para liberar todas as próximas mutações da sessão. Revise o risco antes de u
 
 ## UI ou prompt desorganizado
 
-Rode com `--debug`: o audit de render fica em `data/logs/render/render-<sessão>.jsonl` (eventos `tui_resize`, `tui_clear_chat`, `tui_scroll_clamped`, `tui_screenshot` na TUI; `print` por linha em modo pipe) e os agentes ganham a tool `tui_screenshot`, que devolve a tela atual em texto com a geometria do feed. Use a captura antes de teorizar sobre layout: é o que o humano vê.
+Rode com `--debug`: o audit de render fica em `data/logs/render/render-<sessão>.jsonl` (eventos `tui_resize`, `tui_clear_chat`, `tui_scroll_clamped`, `capture_tui_screenshot` na TUI; `print` por linha em modo pipe) e os agentes ganham a tool `capture_tui_screenshot`, que devolve a tela atual em texto com a geometria do feed. Use a captura antes de teorizar sobre layout: é o que o humano vê.
 
 ## Saída de ferramentas sem o estilo esperado
 
-Na TUI o estilo vem dos renderables Textual (`ui/textual/renderables.py`) e do tema ativo (`/theme`). Em modo pipe não há estilo: o `PlainTextRenderer` escreve texto puro, sem cores nem `dim`, de propósito, para `tee`, logs e testes lerem a saída na ordem. Se um atributo some só na TUI, compare o renderable com a captura de `tui_screenshot` do mesmo turno.
+Na TUI o estilo vem dos renderables Textual (`ui/textual/renderables.py`) e do tema ativo (`/theme`). Em modo pipe não há estilo: o `PlainTextRenderer` escreve texto puro, sem cores nem `dim`, de propósito, para `tee`, logs e testes lerem a saída na ordem. Se um atributo some só na TUI, compare o renderable com a captura de `capture_tui_screenshot` do mesmo turno.

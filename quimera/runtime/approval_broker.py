@@ -121,7 +121,7 @@ class ApprovalRequest:
         prefix = " → ".join(parts)
         target = (
             self.arguments.get("target_agent")
-            if self.tool_name == "tasks_delegate"
+            if self.tool_name == "delegate_task"
             else None
         )
         op = f"{self.tool_name}({target})" if target else self.tool_name
@@ -252,7 +252,7 @@ class ApprovalBroker:
 
     def classify(self, call: ToolCall) -> RiskLevel:
         """Classifica o nível de risco da ferramenta (delegate, destructive, shell, write, network ou read)."""
-        if call.name == "http_request":
+        if call.name == "send_http_request":
             method = str(call.arguments.get("method", "GET")).strip().upper() or "GET"
             if method == "DELETE":
                 return RiskLevel.DESTRUCTIVE
@@ -282,7 +282,7 @@ class ApprovalBroker:
         command = _extract_command(call)
         target_agent_name = (
             _clean(call.arguments.get("target_agent"))
-            if call.name == "tasks_delegate"
+            if call.name == "delegate_task"
             else None
         )
         effective_reason = reason or (
@@ -524,11 +524,11 @@ class ApprovalBroker:
             raise ValueError(
                 "ApprovalScope de mutação de arquivo requer path"
             )
-        if scope.tool_name == "tasks_delegate" and (
+        if scope.tool_name == "delegate_task" and (
             not scope.agent_name or not scope.target_agent_name
         ):
             raise ValueError(
-                "ApprovalScope de tasks_delegate requer agent_name "
+                "ApprovalScope de delegate_task requer agent_name "
                 "e target_agent_name"
             )
 

@@ -404,7 +404,7 @@ def _mcp_socket_preview(feed: _Feed, trusted_run_id: str) -> None:
     client.bind_tool_preview_callback(preview_target)
     preview = preview_target.set_tool_preview_callback.call_args.args[0]
 
-    executor = make_mcp_executor(tool_names=["git_status"])
+    executor = make_mcp_executor(tool_names=["get_git_status"])
 
     def execute(call, progress_callback=None):
         preview(call.name, call.arguments, call.metadata)
@@ -420,7 +420,7 @@ def _mcp_socket_preview(feed: _Feed, trusted_run_id: str) -> None:
                 "jsonrpc": "2.0",
                 "id": 1,
                 "method": "tools/call",
-                "params": {"name": "git_status", "arguments": {}},
+                "params": {"name": "get_git_status", "arguments": {}},
             })
             + "\n"
         ),

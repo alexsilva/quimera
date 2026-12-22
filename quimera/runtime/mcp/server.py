@@ -94,8 +94,24 @@ def _openai_schema_to_mcp(schema: dict) -> dict:
             ),
             "openWorldHint": bool(
                 metadata.risk in {ToolRisk.NETWORK, ToolRisk.DELEGATION, ToolRisk.SHELL}
-                or str(fn.get("name") or "").startswith("browser_")
-                or str(fn.get("name") or "") in {"git_fetch", "git_push"}
+                or str(fn.get("name") or "") in {
+                    "start_browser",
+                    "get_browser_status",
+                    "close_browser",
+                    "navigate_browser",
+                    "get_page_snapshot",
+                    "click_element",
+                    "type_text",
+                    "press_key",
+                    "control_mouse",
+                    "wait_for_condition",
+                    "evaluate_javascript",
+                    "capture_page_screenshot",
+                    "read_console_logs",
+                    "read_network_requests",
+                    "fetch_git_remote",
+                    "push_git_commits",
+                }
             ),
         }
     return tool
@@ -780,7 +796,7 @@ class MCPServer:
         return is_mcp_tool_deferral_enabled(config, state)
 
     def _notify_tools_list_changed(self, out: _WritableOutput) -> None:
-        """Avisa o cliente que o tools/list mudou após um tool_search."""
+        """Avisa o cliente que o tools/list mudou após um search_tools."""
         try:
             self._write(
                 {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"},
@@ -802,7 +818,7 @@ class MCPServer:
         schemas = self._filter_schemas_for_state(schemas, state)
         if self._tool_deferral_active(state):
             # Filtro de apresentação: tools diferidas continuam aceitas pelo
-            # tools/call; tool_search habilita nomes no estado da conexão.
+            # tools/call; search_tools habilita nomes no estado da conexão.
             enabled = (state or {}).get(DEFERRAL_STATE_KEY) or ()
             schemas = build_exposed_schemas(schemas, enabled)
         tools = [_openai_schema_to_mcp(s) for s in schemas]
@@ -956,7 +972,7 @@ class MCPServer:
             with bind_agent_run_scope(run_scope, remember=False):
                 return self._executor.execute(tool_call, _progress_callback)
 
-        pool = self._delegation_pool if tool_name == "tasks_delegate" else self._thread_pool
+        pool = self._delegation_pool if tool_name == "delegate_task" else self._thread_pool
         future = pool.submit(_execute_unless_cancelled)
 
         call_info = {
@@ -999,7 +1015,7 @@ class MCPServer:
     def _configured_tool_timeout(self, tool_name: str | None = None) -> float:
         """Retorna timeout MCP válido, tolerando executors de compatibilidade.
 
-        ``tasks_delegate`` tem orçamento próprio: um delegado tem direito ao tempo
+        ``delegate_task`` tem orçamento próprio: um delegado tem direito ao tempo
         integral de processamento configurado em
         ``delegate_parallel_timeout_seconds``, e o teto do servidor fica acima
         dele para nunca matar uma delegação ativa antes do relógio interno.
@@ -1008,7 +1024,7 @@ class MCPServer:
         timeout = self._coerce_timeout(
             getattr(config, "mcp_tool_timeout_seconds", 600), 600.0
         )
-        if tool_name == "tasks_delegate":
+        if tool_name == "delegate_task":
             delegate_timeout = self._coerce_timeout(
                 getattr(
                     config,

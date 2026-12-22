@@ -78,30 +78,30 @@ def _meta(
 
 TOOL_METADATA: dict[str, ToolMetadata] = {
     # Host diagnostics.
-    "host_processes": _meta(
+    "list_host_processes": _meta(
         ToolRisk.READ, parallel_safe=True, http_profiles=_READ_LOCAL,
     ),
-    "host_process_inspect": _meta(
+    "inspect_host_process": _meta(
         ToolRisk.READ, parallel_safe=True, http_profiles=_READ_LOCAL,
     ),
-    "host_process_sample": _meta(
+    "sample_host_process": _meta(
         ToolRisk.READ, parallel_safe=True, http_profiles=_READ_LOCAL,
     ),
-    "host_memory": _meta(
+    "get_host_memory": _meta(
         ToolRisk.READ, parallel_safe=True, http_profiles=_READ_LOCAL,
     ),
 
     # Diagnóstico da TUI (só com --debug e interface Textual ativa). O SVG vai
     # para os logs da sessão, nunca para o workspace: não é mutação.
-    "tui_screenshot": _meta(
+    "capture_tui_screenshot": _meta(
         ToolRisk.READ,
         parallel_safe=True,
-        capabilities=("tui_screenshot",),
+        capabilities=("capture_tui_screenshot",),
         http_profiles=_READ_LOCAL,
     ),
 
     # Descoberta de tools diferidas.
-    "tool_search": _meta(
+    "search_tools": _meta(
         ToolRisk.READ, parallel_safe=True, http_profiles=_READ_LOCAL,
     ),
 
@@ -196,21 +196,21 @@ TOOL_METADATA: dict[str, ToolMetadata] = {
     ),
 
     # Tasks/todo.
-    "tasks_create": _meta(
+    "create_task": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.TASK_CREATION,
         capabilities=("task_db", "tasks"),
         http_profiles=_AGENT,
     ),
-    "tasks_delegate": _meta(
+    "delegate_task": _meta(
         ToolRisk.DELEGATION,
         mutates=True,
         approval=ApprovalMode.MUTATION,
         capabilities=("delegate",),
         http_profiles=_AGENT,
     ),
-    "tasks_list": _meta(
+    "list_tasks": _meta(
         ToolRisk.READ,
         parallel_safe=True,
         capabilities=("task_db",),
@@ -218,7 +218,7 @@ TOOL_METADATA: dict[str, ToolMetadata] = {
     ),
     # Cancelamento não passa por approval: a gate real é a checagem de dono
     # (só quem delegou, ou o humano) feita pela própria tool.
-    "tasks_cancel": _meta(
+    "cancel_task": _meta(
         ToolRisk.WRITE,
         mutates=True,
         capabilities=("task_db", "delegate"),
@@ -227,96 +227,96 @@ TOOL_METADATA: dict[str, ToolMetadata] = {
     # Workflows: publicar/consultar/pausar/cancelar/concluir não colocam trabalho novo
     # em movimento (a gate é a checagem de dono feita pela própria tool). Iniciar e
     # replanejar disparam execução com auto-aprovação de tasks, então exigem a mesma
-    # aprovação de tasks_create: delegar não amplia permissões.
-    "workflows_create": _meta(
+    # aprovação de create_task: delegar não amplia permissões.
+    "create_workflow": _meta(
         ToolRisk.WRITE,
         mutates=True,
         capabilities=("task_db", "workflows"),
         http_profiles=_AGENT,
     ),
-    "workflows_start": _meta(
-        ToolRisk.WRITE,
-        mutates=True,
-        approval=ApprovalMode.TASK_CREATION,
-        capabilities=("task_db", "workflows"),
-        http_profiles=_AGENT,
-    ),
-    "workflows_status": _meta(
-        ToolRisk.READ,
-        parallel_safe=True,
-        capabilities=("task_db", "workflows"),
-        http_profiles=_READ_LOCAL,
-    ),
-    "workflows_control": _meta(
-        ToolRisk.WRITE,
-        mutates=True,
-        capabilities=("task_db", "workflows"),
-        http_profiles=_AGENT,
-    ),
-    "workflows_replan": _meta(
+    "start_workflow": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.TASK_CREATION,
         capabilities=("task_db", "workflows"),
         http_profiles=_AGENT,
     ),
-    "workflows_cancel": _meta(
+    "get_workflow_status": _meta(
+        ToolRisk.READ,
+        parallel_safe=True,
+        capabilities=("task_db", "workflows"),
+        http_profiles=_READ_LOCAL,
+    ),
+    "control_workflow": _meta(
         ToolRisk.WRITE,
         mutates=True,
         capabilities=("task_db", "workflows"),
         http_profiles=_AGENT,
     ),
-    "workflows_finish": _meta(
+    "replan_workflow": _meta(
+        ToolRisk.WRITE,
+        mutates=True,
+        approval=ApprovalMode.TASK_CREATION,
+        capabilities=("task_db", "workflows"),
+        http_profiles=_AGENT,
+    ),
+    "cancel_workflow": _meta(
         ToolRisk.WRITE,
         mutates=True,
         capabilities=("task_db", "workflows"),
         http_profiles=_AGENT,
     ),
-    "jobs_list": _meta(
+    "finish_workflow": _meta(
+        ToolRisk.WRITE,
+        mutates=True,
+        capabilities=("task_db", "workflows"),
+        http_profiles=_AGENT,
+    ),
+    "list_jobs": _meta(
         ToolRisk.READ,
         parallel_safe=True,
         capabilities=("task_db",),
         http_profiles=_READ_LOCAL,
     ),
-    "jobs_get": _meta(
+    "get_job": _meta(
         ToolRisk.READ,
         parallel_safe=True,
         capabilities=("task_db",),
         http_profiles=_READ_LOCAL,
     ),
-    "todo_write": _meta(ToolRisk.WRITE, mutates=True),
-    "todo_list": _meta(
+    "write_todos": _meta(ToolRisk.WRITE, mutates=True),
+    "list_todos": _meta(
         ToolRisk.READ, parallel_safe=True, http_profiles=_READ_LOCAL,
     ),
 
     # Network/web.
-    "web_search": _meta(
+    "search_web": _meta(
         ToolRisk.NETWORK, parallel_safe=True, http_profiles=_READ_NETWORK,
     ),
-    "web_fetch": _meta(
+    "fetch_webpage": _meta(
         ToolRisk.NETWORK, parallel_safe=True, http_profiles=_READ_NETWORK,
     ),
     # HTTP risk/mutation are method-dependent; NETWORK is the safe GET baseline.
-    "http_request": _meta(
+    "send_http_request": _meta(
         ToolRisk.NETWORK,
         mutates=True,
         approval=ApprovalMode.HTTP_METHOD,
         http_profiles=_AGENT,
     ),
 
-    # Memory. memory_save intentionally preserves the current auto-approved
+    # Memory. save_memory intentionally preserves the current auto-approved
     # workspace-memory behavior; deletion remains destructive.
-    "memory_save": _meta(ToolRisk.READ, mutates=True, http_profiles=_AGENT),
+    "save_memory": _meta(ToolRisk.READ, mutates=True, http_profiles=_AGENT),
     # retrieve poda TTLs expirados e pode reescrever memory.json; portanto é
     # leitura na API, mas não uma operação sem mutação para o scheduler.
-    "memory_retrieve": _meta(ToolRisk.READ, http_profiles=_READ_LOCAL),
-    "memory_delete": _meta(
+    "retrieve_memory": _meta(ToolRisk.READ, http_profiles=_READ_LOCAL),
+    "delete_memory": _meta(
         ToolRisk.DESTRUCTIVE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
         http_profiles=_AGENT,
     ),
-    "memory_list_namespaces": _meta(
+    "list_memory_namespaces": _meta(
         ToolRisk.READ, parallel_safe=True, http_profiles=_READ_LOCAL,
     ),
 
@@ -335,43 +335,43 @@ TOOL_METADATA: dict[str, ToolMetadata] = {
     ),
 
     # Git.
-    "git_status": _meta(
+    "get_git_status": _meta(
         ToolRisk.READ, parallel_safe=True, http_profiles=_READ_LOCAL,
     ),
-    "git_log": _meta(
+    "get_git_log": _meta(
         ToolRisk.READ, parallel_safe=True, http_profiles=_READ_LOCAL,
     ),
-    "git_diff": _meta(
+    "get_git_diff": _meta(
         ToolRisk.READ, parallel_safe=True, http_profiles=_READ_LOCAL,
     ),
-    "git_branch": _meta(
+    "list_git_branches": _meta(
         ToolRisk.READ, parallel_safe=True, http_profiles=_READ_LOCAL,
     ),
-    "git_fetch": _meta(
+    "fetch_git_remote": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
         http_profiles=_AGENT,
     ),
-    "git_add": _meta(
+    "stage_git_files": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
         http_profiles=_AGENT,
     ),
-    "git_commit": _meta(
+    "create_git_commit": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
         http_profiles=_AGENT,
     ),
-    "git_checkout": _meta(
+    "checkout_git_branch": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
         http_profiles=_AGENT,
     ),
-    "git_push": _meta(
+    "push_git_commits": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
@@ -380,56 +380,56 @@ TOOL_METADATA: dict[str, ToolMetadata] = {
 
     # Browser. Observational operations are NETWORK; operations that change
     # browser/page/session state are WRITE.
-    "browser_start": _meta(
+    "start_browser": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
     ),
-    "browser_status": _meta(ToolRisk.NETWORK),
-    "browser_close": _meta(
+    "get_browser_status": _meta(ToolRisk.NETWORK),
+    "close_browser": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
     ),
-    "browser_navigate": _meta(
+    "navigate_browser": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
     ),
-    "browser_snapshot": _meta(ToolRisk.NETWORK),
-    "browser_click": _meta(
+    "get_page_snapshot": _meta(ToolRisk.NETWORK),
+    "click_element": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
     ),
-    "browser_type": _meta(
+    "type_text": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
     ),
-    "browser_press": _meta(
+    "press_key": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
     ),
-    "browser_mouse": _meta(
+    "control_mouse": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
     ),
-    "browser_wait": _meta(ToolRisk.NETWORK),
-    "browser_evaluate": _meta(
+    "wait_for_condition": _meta(ToolRisk.NETWORK),
+    "evaluate_javascript": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
     ),
-    "browser_screenshot": _meta(
+    "capture_page_screenshot": _meta(
         ToolRisk.WRITE,
         mutates=True,
         approval=ApprovalMode.MUTATION,
     ),
-    "browser_console": _meta(ToolRisk.NETWORK),
-    "browser_network": _meta(ToolRisk.NETWORK),
+    "read_console_logs": _meta(ToolRisk.NETWORK),
+    "read_network_requests": _meta(ToolRisk.NETWORK),
 }
 
 

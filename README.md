@@ -18,10 +18,10 @@ O Quimera coordena agentes (CLI e OpenAI-compatible), mantém estado compartilha
 - `quimera/runtime/mcp/server.py`: servidor MCP (Model Context Protocol) — expõe tools do runtime via JSON-RPC 2.0 sobre stdio/socket Unix.
 - `quimera/tasks/planning.py` e `quimera/tasks/router.py`: classificação de task, scoring e roteamento (`TaskRouter`, `effective_score`).
 - `quimera/tasks/repository.py` e `quimera/tasks/api.py`: persistência de jobs/tasks em SQLite.
-- `quimera/runtime/tools/delegate.py`: `tasks_delegate` — delegação entre agentes via MCP (cross-MCP).
+- `quimera/runtime/tools/delegate.py`: `delegate_task` — delegação entre agentes via MCP (cross-MCP).
 - `quimera/profiles/`: catálogo de agentes e metadados de capacidade. Cada profile injeta configuração MCP no formato nativo do agente.
 - `quimera/ui/`: renderização terminal (temas, densidade, stream e resumo).
-- `quimera/prompt.md`: template do chat com o humano. `quimera/delegate_prompt.md`: template usado quando um agente delega para outro (`tasks_delegate`, debate), sem nome do humano, histórico ou contexto persistente. `quimera/task_prompt.md` / `quimera/task_reviewer_prompt.md`: templates de `/task`. Todos usam blocos condicionais `<!-- IF:... -->`.
+- `quimera/prompt.md`: template do chat com o humano. `quimera/delegate_prompt.md`: template usado quando um agente delega para outro (`delegate_task`, debate), sem nome do humano, histórico ou contexto persistente. `quimera/task_prompt.md` / `quimera/task_reviewer_prompt.md`: templates de `/task`. Todos usam blocos condicionais `<!-- IF:... -->`.
 
 ## Requisitos
 
@@ -103,7 +103,7 @@ Principais flags:
 - `--model MODELO`: modelo do LLM.
 - `--base-url URL`: URL base da API.
 - `--api-key-env VAR`: variável de ambiente da API key.
-- `--debug`: modo debug: audit de render em `data/logs/render/` (eventos jsonl), métricas de prompt e, na TUI Textual, a tool `tui_screenshot`, com que os agentes veem a tela atual em texto e salvam o SVG em `data/logs/render/screenshots/`.
+- `--debug`: modo debug: audit de render em `data/logs/render/` (eventos jsonl), métricas de prompt e, na TUI Textual, a tool `capture_tui_screenshot`, com que os agentes veem a tela atual em texto e salvam o SVG em `data/logs/render/screenshots/`.
 - `--test`: modo de teste com agents fake.
 - `--cmd COMANDO`: comando para driver=cli.
 - `--working-dir DIR`: diretório de trabalho.
@@ -176,7 +176,7 @@ O Quimera inclui agentes fake para validar o app sem provedores externos. Eles n
 
 - `fake-cli`: agente CLI local determinístico (`python -m quimera.devtools.fake_agents cli`).
 - `fake-openai`: profile OpenAI-compatible apontando para um servidor local fake com tool calling nativo.
-- `fake-cli-delegate`: agente CLI que usa MCP `tasks_delegate` para delegar ao `fake-openai`.
+- `fake-cli-delegate`: agente CLI que usa MCP `delegate_task` para delegar ao `fake-openai`.
 - `fake-openai-mcp-cli`: agente CLI que chama o backend OpenAI-compatible fake diretamente e executa tool calls via MCP do Quimera.
 
 Exemplo rápido:
@@ -238,7 +238,7 @@ do estado OAuth global em `state/mcp-server.json`. Veja os
 Ferramentas são executadas por chamadas estruturadas: MCP para agentes CLI/MCP-capazes e, quando o backend OpenAI-compatible oferece suporte nativo a tool calling, chamadas nativas do driver. Em ambos os caminhos, a execução concreta converge para `ToolExecutor.execute(ToolCall(...))`, com `ToolPolicy`, approval e `ToolRegistry` centralizando validação, permissão, auditoria e despacho para os handlers do runtime.
 
 O servidor MCP aceita `tools/call` concorrentes em um pool compartilhado por
-todos os agentes da sessão (`mcp_tool_pool_workers`, 4 por padrão); `tasks_delegate`
+todos os agentes da sessão (`mcp_tool_pool_workers`, 4 por padrão); `delegate_task`
 aguarda o agente filho em um pool separado. No harness nativo compartilhado por
 OpenAI-compatible, Codex Cloud e Claude Cloud, múltiplas calls read-only
 explicitamente seguras do mesmo turno também rodam em paralelo, até
@@ -249,15 +249,15 @@ aos workers, e os resultados voltam ao modelo na ordem em que foram
 solicitados. `tools/list` expõe as anotações MCP de leitura, destrutividade e
 open-world; elas não substituem a policy do servidor.
 
-A ferramenta `tasks_delegate` permite que qualquer agente MCP-capaz delegue trabalho a outro agente no pool da sessão (disponível apenas quando MCP está ativo).
+A ferramenta `delegate_task` permite que qualquer agente MCP-capaz delegue trabalho a outro agente no pool da sessão (disponível apenas quando MCP está ativo).
 
 ### Perfis embutidos
 
 | Perfil | Tools expostas | Uso recomendado |
 |---|---|---|
-| `read-local` | `list_files`, `read_file`, `grep_search`, `inspect_symbols`, `tasks_list`, `jobs_list`, `jobs_get`, `memory_retrieve`, `todo_list` + git somente leitura (`git_status`, `git_log`, `git_diff`, `git_branch`, `git_fetch`) | Exposição externa mais restrita, sem ferramentas com acesso à rede. |
-| `read` | Tudo de `read-local` + `web_search`, `web_fetch` | Leitura com pesquisa/fetch web quando a rede é necessária. |
-| `agent` | Tudo de `read` + `tasks_create`, `tasks_delegate`, `tasks_cancel`, `list_agents`, `replace_text`, `memory_save` + git de mutação (`git_add`, `git_commit`, `git_checkout`, `git_push`, com aprovação) | Delegação entre agentes sem liberar `run_shell`, `exec_command`, `write_file`, `remove_file` ou `apply_patch`. |
+| `read-local` | `list_files`, `read_file`, `grep_search`, `inspect_symbols`, `list_tasks`, `list_jobs`, `get_job`, `retrieve_memory`, `list_todos` + git somente leitura (`get_git_status`, `get_git_log`, `get_git_diff`, `list_git_branches`, `fetch_git_remote`) | Exposição externa mais restrita, sem ferramentas com acesso à rede. |
+| `read` | Tudo de `read-local` + `search_web`, `fetch_webpage` | Leitura com pesquisa/fetch web quando a rede é necessária. |
+| `agent` | Tudo de `read` + `create_task`, `delegate_task`, `cancel_task`, `list_agents`, `replace_text`, `save_memory` + git de mutação (`stage_git_files`, `create_git_commit`, `checkout_git_branch`, `push_git_commits`, com aprovação) | Delegação entre agentes sem liberar `run_shell`, `exec_command`, `write_file`, `remove_file` ou `apply_patch`. |
 | `all` | Sem filtro de allowlist | Apenas desenvolvimento local ou rede privada muito confiável. |
 
 ## Roteamento de tasks
@@ -302,15 +302,15 @@ Ferramentas suportadas pelo runtime (expostas via MCP e, quando disponível, pel
 - leitura/inspeção: `list_files`, `read_file`, `grep_search`, `inspect_symbols`
 - edição: `apply_patch`, `write_file`, `replace_text`, `remove_file`
 - shell: `run_shell`, `exec_command`, `write_stdin`, `poll_command_session`, `close_command_session`
-- git: `git_status`, `git_diff`, `git_log`, `git_add`, `git_commit`, `git_branch`, `git_checkout`, `git_fetch`, `git_push`
-- navegador: família `browser_*` (start, navigate, click, type, snapshot, screenshot, console, network, evaluate, ...) — automação Chrome/Chromium via Playwright (extra `browser`), com screenshots salvos por sessão no diretório de artefatos do workspace
-- tasks/jobs/agentes: `tasks_create`, `tasks_list`, `tasks_cancel`, `jobs_list`, `jobs_get`, `list_agents`
-- workflows distribuídos: `workflows_create`, `workflows_start`, `workflows_status`, `workflows_control`, `workflows_replan`, `workflows_cancel`, `workflows_finish` — o agente principal publica um plano com dependências e o runtime distribui, revisa e o consulta só nas decisões ([detalhes](docs/desenvolvimento/workflows.md))
-- memória/estado: `memory_save`, `memory_retrieve`, `update_shared_state`, `todo_write`, `todo_list`
+- git: `get_git_status`, `get_git_diff`, `get_git_log`, `stage_git_files`, `create_git_commit`, `list_git_branches`, `checkout_git_branch`, `fetch_git_remote`, `push_git_commits`
+- navegador: `start_browser`, `navigate_browser`, `get_page_snapshot`, `click_element`, `type_text`, `press_key`, `control_mouse`, `wait_for_condition`, `evaluate_javascript`, `capture_page_screenshot`, `read_console_logs`, `read_network_requests`, entre outras — automação Chrome/Chromium via Playwright (extra `browser`), com screenshots salvos por sessão no diretório de artefatos do workspace
+- tasks/jobs/agentes: `create_task`, `list_tasks`, `cancel_task`, `list_jobs`, `get_job`, `list_agents`
+- workflows distribuídos: `create_workflow`, `start_workflow`, `get_workflow_status`, `control_workflow`, `replan_workflow`, `cancel_workflow`, `finish_workflow` — o agente principal publica um plano com dependências e o runtime distribui, revisa e o consulta só nas decisões ([detalhes](docs/desenvolvimento/workflows.md))
+- memória/estado: `save_memory`, `retrieve_memory`, `update_shared_state`, `write_todos`, `list_todos`
 - interação: `ask_user`
-- diagnóstico da TUI: `tui_screenshot` — só com `--debug` e a interface Textual ativa; devolve as linhas visíveis da tela com a geometria do feed (scroll, slots, altura) e salva o SVG, o mesmo da paleta de comandos do Textual, em `data/logs/render/screenshots/` da sessão
-- web: `web_search`, `web_fetch`
-- **cross-MCP**: `tasks_delegate` — delega tarefas a outro agente no pool (disponível apenas quando MCP está ativo); cada delegação executa em `AgentClient` isolado, com cancelamento propagado do fluxo principal
+- diagnóstico da TUI: `capture_tui_screenshot` — só com `--debug` e a interface Textual ativa; devolve as linhas visíveis da tela com a geometria do feed (scroll, slots, altura) e salva o SVG, o mesmo da paleta de comandos do Textual, em `data/logs/render/screenshots/` da sessão
+- web: `search_web`, `fetch_webpage`
+- **cross-MCP**: `delegate_task` — delega tarefas a outro agente no pool (disponível apenas quando MCP está ativo); cada delegação executa em `AgentClient` isolado, com cancelamento propagado do fluxo principal
 
 As tools de edição aplicam leitura antes de mutação por padrão: `read_file`
 registra o estado do arquivo no `run_id`, e alterações posteriores são

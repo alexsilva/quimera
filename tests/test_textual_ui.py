@@ -1499,7 +1499,7 @@ def test_textual_feed_groups_http_mcp_tools_by_client_across_sessions_and_runs()
         "mcp_msg_id": "1",
     }
     second = {
-        **tool_msg("git_status"),
+        **tool_msg("get_git_status"),
         "label": "🤖  mcp-http",
         "run_id": "http:run-2",
         "session_id": "session-2",
@@ -1596,7 +1596,7 @@ def test_textual_feed_http_mcp_tracks_and_projects_live_summary():
     ))
     model.apply(TextualUiEvent(
         "tool_preview",
-        {**common, **tool_msg("git_status"), "run_id": "http:2", "mcp_msg_id": "2"},
+        {**common, **tool_msg("get_git_status"), "run_id": "http:2", "mcp_msg_id": "2"},
         agent="mcp-http",
     ))
 
@@ -1625,7 +1625,7 @@ def test_textual_feed_http_mcp_tracks_and_projects_live_summary():
             **common,
             "run_id": "http:2",
             "msg_id": "2",
-            "tool_name": "git_status",
+            "tool_name": "get_git_status",
             "status": "failed",
             "duration_ms": 20,
         },
@@ -1655,7 +1655,7 @@ def test_textual_feed_http_mcp_tracks_and_projects_live_summary():
             **common,
             "run_id": "http:2",
             "msg_id": "2",
-            "tool_name": "git_status",
+            "tool_name": "get_git_status",
             "status": "failed",
         },
         agent="mcp-http",
@@ -1828,7 +1828,7 @@ def test_textual_render_event_groups_mcp_http_identity_tools_and_summary():
             "style": "cyan",
             "theme": "chat",
             "transport": "mcp_http",
-            "tools": ["⚒ git_status"],
+            "tools": ["⚒ get_git_status"],
             "tool_total": 3,
             "tool_ok_count": 3,
             "tool_err_count": 0,
@@ -1843,7 +1843,7 @@ def test_textual_render_event_groups_mcp_http_identity_tools_and_summary():
 
     assert "●  🤖  mcp-http" in output
     assert "☁" not in output
-    assert "git_status" in output
+    assert "get_git_status" in output
     assert "3 ferramentas · 1.2s" in output
     assert "concluída" not in output
 
@@ -3433,11 +3433,11 @@ def test_textual_render_event_limits_multiline_tool_results_by_line_count():
 
 def test_textual_render_event_highlights_thinking_and_styles_tools():
     tools = [
-        tool_msg("git_add", {"paths": ["quimera/agents/client.py", "quimera/app/agent_pool.py"]})["tool_line"],
+        tool_msg("stage_git_files", {"paths": ["quimera/agents/client.py", "quimera/app/agent_pool.py"]})["tool_line"],
         tool_msg("exec_command", {"cmd": "pytest"}, status="ok", duration_ms=300)["tool_line"],
         tool_msg("exec_command", {"cmd": "ruff check"}, status="error", exit_code=1)["tool_line"],
-        tool_msg("git_status")["tool_line"],
-        {"tool": "", "text": "usando quimera_git_status"},
+        tool_msg("get_git_status")["tool_line"],
+        {"tool": "", "text": "usando quimera_get_git_status"},
     ]
     event = TextualUiEvent(
         "agent_update",
@@ -3461,7 +3461,7 @@ def test_textual_render_event_highlights_thinking_and_styles_tools():
     assert "✗ ⚙ ruff check · exit 1" in output
     assert "· ⌕ git status" in output
     # Entrada legada sai crua, sem glifo de status nem de categoria.
-    assert "│  usando quimera_git_status" in output
+    assert "│  usando quimera_get_git_status" in output
 
 
 def test_textual_thinking_marker_pulses_and_resets_to_base_frame():
@@ -3514,7 +3514,7 @@ def test_textual_render_event_aligns_gutter_and_draws_vertical_guide():
         "agent_update",
         {
             "content": "analisando o projeto",
-            "tools": ["✓ $ pytest", "⚒ git_add arquivos\nquimera/app.py\nquimera/cli.py"],
+            "tools": ["✓ $ pytest", "⚒ stage_git_files arquivos\nquimera/app.py\nquimera/cli.py"],
             "label": "Codex",
             "style": "blue",
             "theme": "chat",
@@ -3600,7 +3600,7 @@ def test_textual_render_event_folds_long_tool_lines_without_ellipsis():
         "agent_update",
         {
             "content": "",
-            "tools": [f"⚒ git_add {long_args}"],
+            "tools": [f"⚒ stage_git_files {long_args}"],
             "label": "Codex",
             "style": "blue",
             "theme": "chat",
@@ -3686,7 +3686,7 @@ def test_textual_feed_replaces_delegate_preview_with_delegation_card():
         TextualUiEvent(
             "tool_preview",
             {
-                "content": f"⚒ tasks_delegate opencode-big-pickle verifier {task} False",
+                "content": f"⚒ delegate_task opencode-big-pickle verifier {task} False",
                 "tool_call_id": "call-1",
             },
             agent="codex",
@@ -3867,7 +3867,7 @@ def test_textual_approval_event_renders_as_compact_line_not_panel():
 
     event = TextualUiEvent(
         "approval",
-        "\nAprovar git_commit :: risco: write\norigem: opencode-big-pickle\nmessage: fix something",
+        "\nAprovar create_git_commit :: risco: write\norigem: opencode-big-pickle\nmessage: fix something",
     )
 
     rendered = _render_event(event)
@@ -3878,7 +3878,7 @@ def test_textual_approval_event_renders_as_compact_line_not_panel():
     console.print(rendered)
     output = console.export_text()
     assert "⚠" in output
-    assert "git_commit :: risco: write" in output
+    assert "create_git_commit :: risco: write" in output
     assert "opencode-big-pickle" in output
 
 

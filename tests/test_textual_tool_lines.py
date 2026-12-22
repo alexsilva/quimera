@@ -140,23 +140,23 @@ def test_cli_and_executor_ids_of_the_same_call_fuse_and_close_by_either_id():
 
 def test_cross_namespace_fusion_keeps_the_richer_subject():
     model, _ = _model()
-    _send(model, tool_msg("mcp__quimera__tasks_list", {}, tool_call_id="toolu_1"))
-    _send(model, tool_msg("tasks_list", {"limit": 50}, tool_call_id="mcp:run1:2"))
-    _send(model, tool_msg("tasks_list", status="ok", tool_call_id="mcp:run1:2", duration_ms=4))
+    _send(model, tool_msg("mcp__quimera__list_tasks", {}, tool_call_id="toolu_1"))
+    _send(model, tool_msg("list_tasks", {"limit": 50}, tool_call_id="mcp:run1:2"))
+    _send(model, tool_msg("list_tasks", status="ok", tool_call_id="mcp:run1:2", duration_ms=4))
 
     (entry,) = _entries(model)
     assert entry["subject"] == "50"
-    assert entry["text"] == "✓ ⌕ tasks_list 50 · 4ms"
+    assert entry["text"] == "✓ ⌕ list_tasks 50 · 4ms"
 
 
 def test_cross_namespace_fusion_of_two_rich_lines_keeps_the_richer_subject():
     model, _ = _model()
-    _send(model, tool_msg("mcp__quimera__tasks_list", {"status": "open"}, tool_call_id="toolu_1"))
-    _send(model, tool_msg("tasks_list", {"status": "open", "limit": 50}, tool_call_id="mcp:run1:2"))
-    _send(model, tool_msg("tasks_list", status="ok", tool_call_id="toolu_1", duration_ms=4))
+    _send(model, tool_msg("mcp__quimera__list_tasks", {"status": "open"}, tool_call_id="toolu_1"))
+    _send(model, tool_msg("list_tasks", {"status": "open", "limit": 50}, tool_call_id="mcp:run1:2"))
+    _send(model, tool_msg("list_tasks", status="ok", tool_call_id="toolu_1", duration_ms=4))
 
     (entry,) = _entries(model)
-    assert entry["text"] == "✓ ⌕ tasks_list open 50 · 4ms"
+    assert entry["text"] == "✓ ⌕ list_tasks open 50 · 4ms"
 
 
 def test_different_tools_never_fuse_across_namespaces():
@@ -199,8 +199,8 @@ def test_delegation_consumes_cli_and_executor_lines_fused_by_namespace():
     model, _ = _model()
     model.apply(TextualUiEvent("agent_update", {"content": "delegando", "run_id": "r1"}, agent="claude"))
     request = {"target_agent": "codex", "request": "revisar"}
-    _send(model, tool_msg("mcp__quimera__tasks_delegate", request, tool_call_id="toolu_9"), run_id="r1")
-    _send(model, tool_msg("tasks_delegate", request, tool_call_id="mcp:run1:7"), run_id="r1")
+    _send(model, tool_msg("mcp__quimera__delegate_task", request, tool_call_id="toolu_9"), run_id="r1")
+    _send(model, tool_msg("delegate_task", request, tool_call_id="mcp:run1:7"), run_id="r1")
     assert len(_entries(model, "claude#run:r1")) == 1
 
     model.apply(TextualUiEvent(
@@ -278,7 +278,7 @@ def test_mcp_http_tool_state_applies_outcome_to_the_request_entry():
     ))
     model.apply(TextualUiEvent(
         "tool_state",
-        {**http, "msg_id": "9", "tool_name": "git_status", "status": "finished", "duration_ms": 4},
+        {**http, "msg_id": "9", "tool_name": "get_git_status", "status": "finished", "duration_ms": 4},
         agent="mcp-http",
     ))
 
@@ -307,10 +307,10 @@ def test_delegation_consumes_the_fused_entry_and_all_its_ids():
     model, _ = _model()
     model.apply(TextualUiEvent("agent_update", {"content": "delegando", "run_id": "r1"}, agent="claude"))
     _send(model, tool_msg("Bash", {"command": "ls"}, tool_call_id="t0"), run_id="r1")
-    _send(model, tool_msg("mcp__quimera__tasks_delegate", tool_call_id="toolu_1"), run_id="r1")
+    _send(model, tool_msg("mcp__quimera__delegate_task", tool_call_id="toolu_1"), run_id="r1")
     _send(
         model,
-        tool_msg("tasks_delegate", {"target_agent": "codex", "request": "revisar"}, tool_call_id="exec-1"),
+        tool_msg("delegate_task", {"target_agent": "codex", "request": "revisar"}, tool_call_id="exec-1"),
         run_id="r1",
     )
 
@@ -371,7 +371,7 @@ def test_status_and_category_glyph_styles():
     ok = _ToolLineRenderable(_payload("read_file", {"path": "a"}, status="ok"), "blue", compact=True)._prefix()
     err = _ToolLineRenderable(_payload("read_file", {"path": "a"}, status="error"), "blue", compact=True)._prefix()
     running = _ToolLineRenderable(
-        _payload("git_status", transport="mcp_http"), "blue", compact=True
+        _payload("get_git_status", transport="mcp_http"), "blue", compact=True
     )._prefix()
 
     def styles(text: Text) -> list[tuple[str, str]]:
@@ -414,7 +414,7 @@ def test_expanded_line_shows_command_title_tail_and_colored_diff_with_hanging_in
 
 def test_expanded_line_keeps_the_duration_token_whole_at_the_end():
     entry = _payload(
-        "tasks_delegate",
+        "delegate_task",
         {"target_agent": "claude-opus", "request": "Corrigir bloqueadores da revisão do feed hoje"},
         status="ok", duration_ms=420000,
     )
@@ -498,9 +498,9 @@ def emit_tool_line_scenario(bridge) -> None:
     preview(tool_msg("Bash", pytest_args, status="error", tool_call_id="toolu_2",
                      duration_ms=12400, tail="2 failed", exit_code=1))
     preview(tool_msg("read_file", {"path": _LONG_PATH}, tool_call_id="toolu_3"))
-    preview(tool_msg("tasks_delegate", {"target_agent": "codex", "request": "Revise o módulo de renderables"},
+    preview(tool_msg("delegate_task", {"target_agent": "codex", "request": "Revise o módulo de renderables"},
                      tool_call_id="toolu_4"))
-    preview(tool_msg("git_status", status="ok", duration_ms=40, transport="mcp_http", tool_call_id="exec-5"))
+    preview(tool_msg("get_git_status", status="ok", duration_ms=40, transport="mcp_http", tool_call_id="exec-5"))
 
 
 async def capture_tool_line_screens(app, bridge, pilot) -> tuple[str, str]:

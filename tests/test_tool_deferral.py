@@ -1,4 +1,4 @@
-"""Testes do deferral de schemas de tools e da tool de descoberta tool_search."""
+"""Testes do deferral de schemas de tools e da tool de descoberta search_tools."""
 from __future__ import annotations
 
 import io
@@ -40,33 +40,33 @@ def _make_real_executor(tmp_path) -> ToolExecutor:
 # ---------------------------------------------------------------------------
 
 class TestBuildExposedSchemas:
-    def test_expoe_essenciais_e_tool_search_com_catalogo(self):
+    def test_expoe_essenciais_e_search_tools_com_catalogo(self):
         exposed = build_exposed_schemas(list(TOOL_SCHEMAS), ())
         names = _schema_names(exposed)
 
         assert set(names) == ESSENTIAL_TOOLS | {TOOL_SEARCH_TOOL_NAME}
         search = exposed[-1]
         assert search["function"]["name"] == TOOL_SEARCH_TOOL_NAME
-        # O catálogo das diferidas viaja na descrição do tool_search.
-        assert "tasks_delegate" in search["function"]["description"]
-        assert "host_memory" in search["function"]["description"]
+        # O catálogo das diferidas viaja na descrição do search_tools.
+        assert "delegate_task" in search["function"]["description"]
+        assert "get_host_memory" in search["function"]["description"]
 
     def test_habilitadas_entram_na_visao_e_saem_do_catalogo(self):
-        exposed = build_exposed_schemas(list(TOOL_SCHEMAS), {"tasks_delegate"})
+        exposed = build_exposed_schemas(list(TOOL_SCHEMAS), {"delegate_task"})
         names = _schema_names(exposed)
 
-        assert "tasks_delegate" in names
+        assert "delegate_task" in names
         search = next(
             s for s in exposed if s["function"]["name"] == TOOL_SEARCH_TOOL_NAME
         )
         assert "- delegate:" not in search["function"]["description"]
-        assert "host_memory" in search["function"]["description"]
+        assert "get_host_memory" in search["function"]["description"]
 
-    def test_sem_tool_search_no_catalogo_devolve_intacto(self):
+    def test_sem_search_tools_no_catalogo_devolve_intacto(self):
         schemas = [s for s in TOOL_SCHEMAS if s["function"]["name"] != TOOL_SEARCH_TOOL_NAME]
         assert build_exposed_schemas(schemas, ()) == schemas
 
-    def test_sem_diferidas_omite_tool_search(self):
+    def test_sem_diferidas_omite_search_tools(self):
         schemas = [
             s
             for s in TOOL_SCHEMAS
@@ -75,7 +75,7 @@ class TestBuildExposedSchemas:
         exposed = build_exposed_schemas(schemas, ())
         assert TOOL_SEARCH_TOOL_NAME not in _schema_names(exposed)
 
-    def test_nao_muta_schema_original_do_tool_search(self):
+    def test_nao_muta_schema_original_do_search_tools(self):
         original = next(
             s for s in TOOL_SCHEMAS if s["function"]["name"] == TOOL_SEARCH_TOOL_NAME
         )
@@ -87,13 +87,13 @@ class TestBuildExposedSchemas:
 class TestMatchDeferredSchemas:
     def test_nomes_exatos_e_desconhecidos(self):
         outcome = match_deferred_schemas(
-            list(TOOL_SCHEMAS), names=["tasks_delegate", "read_file", "nao_existe"]
+            list(TOOL_SCHEMAS), names=["delegate_task", "read_file", "nao_existe"]
         )
-        assert outcome["enabled"] == ["tasks_delegate"]
+        assert outcome["enabled"] == ["delegate_task"]
         assert outcome["already_available"] == ["read_file"]
         assert outcome["unknown"] == ["nao_existe"]
         assert {s["function"]["name"] for s in outcome["matched"]} == {
-            "tasks_delegate",
+            "delegate_task",
             "read_file",
         }
 
@@ -102,7 +102,12 @@ class TestMatchDeferredSchemas:
             list(TOOL_SCHEMAS), query="git commit push", max_results=3
         )
         assert len(outcome["enabled"]) == 3
-        assert all(name.startswith("git_") for name in outcome["enabled"])
+        git_tools = {
+            "get_git_status", "get_git_log", "get_git_diff", "list_git_branches",
+            "fetch_git_remote", "stage_git_files", "create_git_commit",
+            "checkout_git_branch", "push_git_commits",
+        }
+        assert set(outcome["enabled"]) <= git_tools
 
     def test_query_sem_correspondencia(self):
         outcome = match_deferred_schemas(list(TOOL_SCHEMAS), query="zzzzxyz")
@@ -135,20 +140,20 @@ class TestModeHelpers:
 
 
 # ---------------------------------------------------------------------------
-# Handler tool_search via ToolExecutor real
+# Handler search_tools via ToolExecutor real
 # ---------------------------------------------------------------------------
 
 class TestToolSearchHandler:
     def test_habilita_por_nome_e_retorna_schema_completo(self, tmp_path):
         executor = _make_real_executor(tmp_path)
         result = executor.execute(
-            ToolCall(name=TOOL_SEARCH_TOOL_NAME, arguments={"names": ["host_memory"]})
+            ToolCall(name=TOOL_SEARCH_TOOL_NAME, arguments={"names": ["get_host_memory"]})
         )
 
         assert result.ok
-        assert result.data["enabled_tools"] == ["host_memory"]
+        assert result.data["enabled_tools"] == ["get_host_memory"]
         payload = json.loads(result.content)
-        assert payload["tools"][0]["name"] == "host_memory"
+        assert payload["tools"][0]["name"] == "get_host_memory"
         assert payload["tools"][0]["parameters"]["type"] == "object"
         assert "habilitadas" in payload["note"]
 
@@ -190,19 +195,19 @@ class TestToolSearchHandler:
         executor.execute(
             ToolCall(
                 name=TOOL_SEARCH_TOOL_NAME,
-                arguments={"names": ["git_status"]},
+                arguments={"names": ["get_git_status"]},
                 metadata={"_mcp_state": state},
             )
         )
         executor.execute(
             ToolCall(
                 name=TOOL_SEARCH_TOOL_NAME,
-                arguments={"names": ["host_memory"]},
+                arguments={"names": ["get_host_memory"]},
                 metadata={"_mcp_state": state},
             )
         )
 
-        assert state[DEFERRAL_STATE_KEY] == frozenset({"git_status", "host_memory"})
+        assert state[DEFERRAL_STATE_KEY] == frozenset({"get_git_status", "get_host_memory"})
 
 
 # ---------------------------------------------------------------------------
@@ -238,7 +243,7 @@ class TestDriverDeferral:
                 [{
                     "id": "call_1",
                     "name": TOOL_SEARCH_TOOL_NAME,
-                    "arguments": {"names": ["host_memory"]},
+                    "arguments": {"names": ["get_host_memory"]},
                     "raw_arguments": "{}",
                     "argument_error": None,
                 }],
@@ -251,11 +256,11 @@ class TestDriverDeferral:
         assert answer == "pronto"
         first_hop, second_hop = driver.seen_tools
         # Capabilities podem remover essenciais (ex.: ask_user sem wiring);
-        # o invariante é: nada além de essenciais + tool_search no hop 0.
+        # o invariante é: nada além de essenciais + search_tools no hop 0.
         assert TOOL_SEARCH_TOOL_NAME in first_hop
-        assert "host_memory" not in first_hop
+        assert "get_host_memory" not in first_hop
         assert set(first_hop) - {TOOL_SEARCH_TOOL_NAME} <= ESSENTIAL_TOOLS
-        assert "host_memory" in second_hop
+        assert "get_host_memory" in second_hop
         assert TOOL_SEARCH_TOOL_NAME in second_hop
 
     def test_deferral_off_envia_catalogo_completo(self, tmp_path):
@@ -266,7 +271,7 @@ class TestDriverDeferral:
         driver.run(_prompt(), tool_executor=executor)
 
         (hop_tools,) = driver.seen_tools
-        assert "host_memory" in hop_tools
+        assert "get_host_memory" in hop_tools
         assert len(hop_tools) > len(ESSENTIAL_TOOLS) + 1
 
 
@@ -302,7 +307,7 @@ class TestMcpServerDeferral:
         names = {tool["name"] for tool in tools}
 
         assert TOOL_SEARCH_TOOL_NAME in names
-        assert "tasks_delegate" not in names
+        assert "delegate_task" not in names
         assert names - {TOOL_SEARCH_TOOL_NAME} <= ESSENTIAL_TOOLS
 
     def test_tools_list_modo_api_nao_afeta_mcp(self, tmp_path):
@@ -315,7 +320,7 @@ class TestMcpServerDeferral:
         )
         names = {tool["name"] for tool in responses[0]["result"]["tools"]}
 
-        assert "host_memory" in names
+        assert "get_host_memory" in names
 
     def test_override_do_prelude_ativa_por_conexao(self, tmp_path):
         executor = _make_real_executor(tmp_path)
@@ -329,9 +334,9 @@ class TestMcpServerDeferral:
         names = {tool["name"] for tool in responses[0]["result"]["tools"]}
 
         assert TOOL_SEARCH_TOOL_NAME in names
-        assert "host_memory" not in names
+        assert "get_host_memory" not in names
 
-    def test_tool_search_emite_list_changed_e_expande_lista(self, tmp_path):
+    def test_search_tools_emite_list_changed_e_expande_lista(self, tmp_path):
         executor = _make_real_executor(tmp_path)
         executor.config.tool_deferral = "all"
         server = make_mcp_server(executor)
@@ -345,7 +350,7 @@ class TestMcpServerDeferral:
                 "method": "tools/call",
                 "params": {
                     "name": TOOL_SEARCH_TOOL_NAME,
-                    "arguments": {"names": ["host_memory"]},
+                    "arguments": {"names": ["get_host_memory"]},
                 },
             },
             state=state,
@@ -359,10 +364,10 @@ class TestMcpServerDeferral:
 
         # O tools/list do refetch (pós-notificação) reflete a habilitação
         # acumulada no estado da conexão.
-        assert state[DEFERRAL_STATE_KEY] == frozenset({"host_memory"})
+        assert state[DEFERRAL_STATE_KEY] == frozenset({"get_host_memory"})
         list_response = server._handle_tools_list(2, {}, state=state)
         names = {tool["name"] for tool in list_response["result"]["tools"]}
-        assert "host_memory" in names
+        assert "get_host_memory" in names
 
     def test_tools_call_aceita_tool_diferida_sem_habilitar(self, tmp_path):
         """Deferral é apresentação: a tool diferida continua executável por nome."""
@@ -376,7 +381,7 @@ class TestMcpServerDeferral:
                 "jsonrpc": "2.0",
                 "id": 1,
                 "method": "tools/call",
-                "params": {"name": "host_memory", "arguments": {}},
+                "params": {"name": "get_host_memory", "arguments": {}},
             },
         )
         call_response = next(r for r in responses if r.get("id") == 1)

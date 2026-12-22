@@ -12,12 +12,13 @@ class ToolBase:
     """Base class mínima para ferramentas do runtime (apenas config).
 
     Subclasses podem declarar ``tool_prefix`` para garantir em tempo de import
-    que todos os métodos públicos seguem o padrão ``<prefix>_<name>``.
+    que todos os métodos públicos sigam o prefixo do domínio ou estejam listados
+    explicitamente em ``tool_public_methods`` (tools seguem ``verbo_objeto``).
 
     Exemplo::
 
-        class GitTool(ToolBase, tool_prefix="git"):
-            def git_status(self, call): ...
+        class GitTool(ToolBase, tool_prefix="git", tool_public_methods=("get_git_status",)):
+            def get_git_status(self, call): ...
     """
 
     _tool_prefix: str = ""

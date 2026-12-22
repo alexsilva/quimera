@@ -83,15 +83,15 @@ TOOL_SCHEMA: dict[str, dict] = {
             "session_id": {"type": "int", "description": "ID da sessão", "required": True},
         },
     },
-    "tasks_create": {
-        "name": "tasks_create",
+    "create_task": {
+        "name": "create_task",
         "description": "Cria uma task como o comando /task: o roteador escolhe o executor e outro agente revisa",
         "parameters": {
             "description": {"type": "str", "description": "Descrição da task", "required": True},
         },
     },
-    "workflows_create": {
-        "name": "workflows_create",
+    "create_workflow": {
+        "name": "create_workflow",
         "description": "Publica um plano de tarefas com dependências (objetivo, tasks, critérios); dry_run só valida",
         "parameters": {
             "objective": {"type": "str", "description": "Objetivo global do usuário", "required": True},
@@ -102,31 +102,31 @@ TOOL_SCHEMA: dict[str, dict] = {
             "dry_run": {"type": "bool", "description": "Só valida o plano, sem persistir", "required": False},
         },
     },
-    "workflows_start": {
-        "name": "workflows_start",
+    "start_workflow": {
+        "name": "start_workflow",
         "description": "Inicia a execução distribuída de um workflow publicado (idempotente)",
         "parameters": {
             "workflow_id": {"type": "int", "description": "ID do workflow", "required": True},
         },
     },
-    "workflows_status": {
-        "name": "workflows_status",
+    "get_workflow_status": {
+        "name": "get_workflow_status",
         "description": "Estado, tasks, tentativas e evidências lidos do banco; sem workflow_id lista os abertos",
         "parameters": {
             "workflow_id": {"type": "int", "description": "ID do workflow", "required": False},
             "include_results": {"type": "bool", "description": "Inclui handoffs das tasks concluídas", "required": False},
         },
     },
-    "workflows_control": {
-        "name": "workflows_control",
+    "control_workflow": {
+        "name": "control_workflow",
         "description": "Pausa ou retoma um workflow",
         "parameters": {
             "workflow_id": {"type": "int", "description": "ID do workflow", "required": True},
             "action": {"type": "str", "description": "pause|resume", "required": True},
         },
     },
-    "workflows_replan": {
-        "name": "workflows_replan",
+    "replan_workflow": {
+        "name": "replan_workflow",
         "description": "Nova versão do plano (lista completa de tasks); preserva o que continua válido",
         "parameters": {
             "workflow_id": {"type": "int", "description": "ID do workflow", "required": True},
@@ -137,16 +137,16 @@ TOOL_SCHEMA: dict[str, dict] = {
             "constraints": {"type": "list", "description": "Restrições e escopo", "required": False},
         },
     },
-    "workflows_cancel": {
-        "name": "workflows_cancel",
+    "cancel_workflow": {
+        "name": "cancel_workflow",
         "description": "Cancela o workflow, suas tasks e as execuções em curso (só as dele)",
         "parameters": {
             "workflow_id": {"type": "int", "description": "ID do workflow", "required": True},
             "reason": {"type": "str", "description": "Motivo do cancelamento", "required": False},
         },
     },
-    "workflows_finish": {
-        "name": "workflows_finish",
+    "finish_workflow": {
+        "name": "finish_workflow",
         "description": "Conclui explicitamente: completed (todas as tasks aceitas), blocked ou failed, com síntese",
         "parameters": {
             "workflow_id": {"type": "int", "description": "ID do workflow", "required": True},
@@ -154,16 +154,16 @@ TOOL_SCHEMA: dict[str, dict] = {
             "summary": {"type": "str", "description": "Síntese final fundamentada em evidências", "required": True},
         },
     },
-    "tasks_cancel": {
-        "name": "tasks_cancel",
+    "cancel_task": {
+        "name": "cancel_task",
         "description": "Cancela uma delegação em execução (apenas quem delegou, ou o humano)",
         "parameters": {
             "task_id": {"type": "int", "description": "Task de delegação a cancelar", "required": True},
             "reason": {"type": "str", "description": "Motivo do cancelamento", "required": False},
         },
     },
-    "tasks_list": {
-        "name": "tasks_list",
+    "list_tasks": {
+        "name": "list_tasks",
         "description": "Lista tarefas, mais recentes primeiro; sem filtros, as do job atual. Pagina com limit/offset",
         "parameters": {
             "job_id": {"type": "int", "description": "Filtrar por job ID", "required": False},
@@ -175,8 +175,8 @@ TOOL_SCHEMA: dict[str, dict] = {
                        "required": False},
         },
     },
-    "jobs_list": {
-        "name": "jobs_list",
+    "list_jobs": {
+        "name": "list_jobs",
         "description": "Lista jobs do mais recente ao mais antigo. Pagina com limit/offset",
         "parameters": {
             "status": {"type": "str", "description": "planning|active|completed|failed", "required": False},
@@ -186,8 +186,8 @@ TOOL_SCHEMA: dict[str, dict] = {
                        "required": False},
         },
     },
-    "jobs_get": {
-        "name": "jobs_get",
+    "get_job": {
+        "name": "get_job",
         "description": "Consulta detalhes de um job específico. O job_id pode ser omitido se a variável de ambiente QUIMERA_CURRENT_JOB_ID estiver definida.",
         "parameters": {
             "job_id": {"type": "int", "description": "ID do job (opcional se QUIMERA_CURRENT_JOB_ID definida)",

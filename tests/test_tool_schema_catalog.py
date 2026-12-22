@@ -12,6 +12,7 @@ from quimera.runtime.drivers.tool_catalog import TOOL_SPECS, materialize_tool_sc
 from quimera.runtime.drivers.tool_schemas import TOOL_SCHEMAS
 from quimera.runtime.executor import ToolExecutor
 from quimera.runtime.models import ToolCall
+from quimera.runtime.tool_metadata import TOOL_METADATA
 from quimera.runtime.tools import delegate as delegate_tools
 from quimera.runtime.tools import memory as memory_tools
 from quimera.runtime.tools import tasks as tasks_tools
@@ -19,11 +20,11 @@ from quimera.runtime.tools import todo as todo_tools
 from quimera.runtime.tools import tui as tui_tools
 
 _EXPECTED_SCHEMA_FINGERPRINT = (
-    "07e4e30f13b7dfb4f2786d7f41aa1f2fe16a488c5a3439b968c316d4fb1eaeed"
+    "334d435bd3aa1f8a6e3ab0c7b36d81403a986945e9a8ed3079785974cacf4015"
 )
-# Contrato anterior à família workflows_*: as 60 tools existentes não mudaram.
+# Contrato anterior às tools de workflow: as 60 tools existentes não mudaram.
 _PRE_WORKFLOWS_SCHEMA_FINGERPRINT = (
-    "5c0777993f3cd0449d166a2f3caf79065f302d62eb10ad5c683862ba6c27119b"
+    "50a31e127f3f0b07f945d55f7659b100de047bea1e9f82b1db7879c44346e12f"
 )
 
 
@@ -44,11 +45,22 @@ def test_catalog_materializes_the_public_schema_without_contract_changes():
     assert _fingerprint(TOOL_SCHEMAS) == _EXPECTED_SCHEMA_FINGERPRINT
 
 
+_WORKFLOW_TOOL_NAMES = {
+    "create_workflow",
+    "start_workflow",
+    "get_workflow_status",
+    "control_workflow",
+    "replan_workflow",
+    "cancel_workflow",
+    "finish_workflow",
+}
+
+
 def test_workflow_tools_are_purely_additive_to_the_public_schema():
-    """Adicionar workflows_* não pode alterar nenhum schema já publicado."""
+    """Adicionar as tools de workflow não pode alterar nenhum schema já publicado."""
     legacy = [
         schema for schema in TOOL_SCHEMAS
-        if not schema["function"]["name"].startswith("workflows_")
+        if schema["function"]["name"] not in _WORKFLOW_TOOL_NAMES
     ]
     assert len(legacy) == 60
     assert _fingerprint(legacy) == _PRE_WORKFLOWS_SCHEMA_FINGERPRINT
@@ -104,6 +116,39 @@ def test_schema_and_registry_are_one_to_one():
     assert len(registry_names) == 67
 
 
+_LEGACY_TOOL_NAMES = frozenset({
+    "host_processes", "host_process_inspect", "host_process_sample", "host_memory",
+    "tui_screenshot",
+    "tasks_create", "tasks_delegate", "tasks_list", "tasks_cancel",
+    "workflows_create", "workflows_start", "workflows_status", "workflows_control",
+    "workflows_replan", "workflows_cancel", "workflows_finish",
+    "jobs_list", "jobs_get",
+    "web_search", "web_fetch", "http_request",
+    "todo_write", "todo_list",
+    "memory_save", "memory_retrieve", "memory_delete", "memory_list_namespaces",
+    "git_status", "git_log", "git_diff", "git_branch", "git_fetch", "git_add",
+    "git_commit", "git_checkout", "git_push",
+    "browser_start", "browser_status", "browser_close", "browser_navigate",
+    "browser_snapshot", "browser_click", "browser_type", "browser_press",
+    "browser_mouse", "browser_wait", "browser_evaluate", "browser_screenshot",
+    "browser_console", "browser_network",
+    "tool_search",
+})
+
+
+def test_legacy_tool_names_are_gone_without_compatibility_layer():
+    """O rename não deixou shim: os nomes antigos não existem em nenhuma superfície."""
+    root = Path(tempfile.mkdtemp())
+    executor = ToolExecutor(ToolRuntimeConfig(workspace=Workspace(root)), approval_handler=None)
+    registered = set(executor.registry.names())
+    schema_names = {item["function"]["name"] for item in TOOL_SCHEMAS}
+
+    assert len(_LEGACY_TOOL_NAMES) == 51
+    assert _LEGACY_TOOL_NAMES.isdisjoint(registered)
+    assert _LEGACY_TOOL_NAMES.isdisjoint(schema_names)
+    assert _LEGACY_TOOL_NAMES.isdisjoint(TOOL_METADATA)
+
+
 def test_explicit_tool_name_lists_match_registered_handlers():
     """Listas explícitas dos módulos não podem divergir do que o register expõe."""
     root = Path(tempfile.mkdtemp())
@@ -128,25 +173,25 @@ def test_memory_todo_state_contracts_are_available_on_registry(tmp_path: Path):
     config = ToolRuntimeConfig(workspace=Workspace(tmp_path))
     executor = ToolExecutor(config, approval_handler=None)
 
-    for name in ("memory_save", "memory_retrieve", "todo_write", "todo_list", "update_shared_state"):
+    for name in ("save_memory", "retrieve_memory", "write_todos", "list_todos", "update_shared_state"):
         assert executor.registry.get(name) is not None
 
-    save = executor.registry.get("memory_save")(
+    save = executor.registry.get("save_memory")(
         ToolCall(
-            "memory_save",
+            "save_memory",
             {"namespace": "session", "key": "k1", "value": "v1"},
         )
     )
     assert save.ok is True
 
-    retrieve = executor.registry.get("memory_retrieve")(
-        ToolCall("memory_retrieve", {"namespace": "session", "key": "k1"})
+    retrieve = executor.registry.get("retrieve_memory")(
+        ToolCall("retrieve_memory", {"namespace": "session", "key": "k1"})
     )
     assert retrieve.ok is True
 
-    written = executor.registry.get("todo_write")(
+    written = executor.registry.get("write_todos")(
         ToolCall(
-            "todo_write",
+            "write_todos",
             {
                 "todos": [
                     {"id": "1", "content": "item", "status": "pending"},
@@ -159,36 +204,36 @@ def test_memory_todo_state_contracts_are_available_on_registry(tmp_path: Path):
     assert "QUIMERA_CURRENT_JOB_ID" in (written.error or "")
 
 
-def test_memory_save_tags_roundtrip_via_registry(tmp_path: Path):
-    """memory_save com tags explícitas persiste, devolve no payload e filtra no retrieve."""
+def test_save_memory_tags_roundtrip_via_registry(tmp_path: Path):
+    """save_memory com tags explícitas persiste, devolve no payload e filtra no retrieve."""
     config = ToolRuntimeConfig(workspace=Workspace(tmp_path))
     executor = ToolExecutor(config, approval_handler=None)
 
-    save = executor.registry.get("memory_save")(
+    save = executor.registry.get("save_memory")(
         ToolCall(
-            "memory_save",
+            "save_memory",
             {"namespace": "rules", "key": "k1", "value": {"rule": "x"}, "tags": ["git", "pdb"]},
         )
     )
     assert save.ok is True
     assert save.data["tags"] == ["git", "pdb"]
 
-    filtered = executor.registry.get("memory_retrieve")(
-        ToolCall("memory_retrieve", {"tags": ["git"]})
+    filtered = executor.registry.get("retrieve_memory")(
+        ToolCall("retrieve_memory", {"tags": ["git"]})
     )
     assert filtered.ok is True
     assert [entry["key"] for entry in filtered.data["entries"]] == ["k1"]
 
-    legacy_save = executor.registry.get("memory_save")(
+    legacy_save = executor.registry.get("save_memory")(
         ToolCall(
-            "memory_save",
+            "save_memory",
             {"namespace": "rules", "key": "k2", "value": {"rule": "y"}},
         )
     )
     assert legacy_save.ok is True
     assert legacy_save.data["tags"] == []
 
-    listed = executor.registry.get("todo_list")(ToolCall("todo_list", {}))
+    listed = executor.registry.get("list_todos")(ToolCall("list_todos", {}))
     assert listed.ok is False
 
     state = executor.registry.get("update_shared_state")(

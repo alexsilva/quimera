@@ -111,7 +111,7 @@ class ToolPreview:
         return f"session: {sid}{extra}"
 
     @classmethod
-    def _format_approval_git_add(cls, args: dict[str, Any], _omitted: set[str]) -> str:
+    def _format_approval_stage_git_files(cls, args: dict[str, Any], _omitted: set[str]) -> str:
         paths = args.get("paths", ".")
         return f"git add: {cls._format_paths(paths)}"
 
@@ -132,13 +132,13 @@ class ToolPreview:
         return f"pattern: {pattern!r}\npath: {path}"
 
     @classmethod
-    def _format_approval_web_search(cls, args: dict[str, Any], _omitted: set[str]) -> str:
+    def _format_approval_search_web(cls, args: dict[str, Any], _omitted: set[str]) -> str:
         query = args.get("query", "?")
         n = args.get("num_results", 5)
         return f"query: {query!r}\nmax_results: {n}"
 
     @classmethod
-    def _format_approval_web_fetch(cls, args: dict[str, Any], _omitted: set[str]) -> str:
+    def _format_approval_fetch_webpage(cls, args: dict[str, Any], _omitted: set[str]) -> str:
         url = args.get("url", "?")
         return f"url: {url}"
 

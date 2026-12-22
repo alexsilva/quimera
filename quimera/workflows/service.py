@@ -246,15 +246,15 @@ def build_decision_consult(
             "context": (
                 f"{status_text}\n\n"
                 "O runtime reconciliou o estado a partir do banco e precisa da sua decisao como "
-                "coordenador. Use workflows_status (include_results=true) para conferir as "
+                "coordenador. Use get_workflow_status (include_results=true) para conferir as "
                 "evidencias; nao confie em afirmacoes sem evidencia."
             ),
             "expected": (
-                "Se todos os criterios globais foram atendidos: chame workflows_finish "
+                "Se todos os criterios globais foram atendidos: chame finish_workflow "
                 "(outcome=completed) e responda com a sintese final fundamentada nas evidencias. "
-                "Se faltar trabalho ou o plano mudou: chame workflows_replan com a lista "
+                "Se faltar trabalho ou o plano mudou: chame replan_workflow com a lista "
                 "completa de tasks. Se estiver bloqueado ou faltar informacao: chame "
-                "workflows_finish (outcome=blocked ou failed) explicando o motivo real, "
+                "finish_workflow (outcome=blocked ou failed) explicando o motivo real, "
                 "sem inventar resultado."
             ),
             "priority": "high",

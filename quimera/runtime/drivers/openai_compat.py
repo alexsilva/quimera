@@ -1297,8 +1297,8 @@ class ToolCallingDriver:
         # (como o REPL do driver) ainda recebem um escopo novo por invocation,
         # evitando que uma leitura de turno anterior autorize a próxima.
         run_id = run_id or f"native-openai:{uuid.uuid4()}"
-        # Deferral de schemas: expõe só o conjunto essencial + tool_search; as
-        # habilitadas via tool_search entram no array do hop seguinte. O set é
+        # Deferral de schemas: expõe só o conjunto essencial + search_tools; as
+        # habilitadas via search_tools entram no array do hop seguinte. O set é
         # local ao run — sem estado global, cada execução tem o próprio escopo.
         deferral_enabled = bool(tools) and is_api_tool_deferral_enabled(
             getattr(tool_executor, "config", None)

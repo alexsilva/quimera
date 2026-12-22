@@ -20,7 +20,7 @@ A CLI valida `rich`, `textual` e `openai` na inicialização e encerra antes de 
 | Extra | Pacotes | Uso |
 |---|---|---|
 | `docs` | `mkdocs>=1.6` | Build e servidor local desta documentação. |
-| `browser` | `playwright>=1.50` | Ferramentas `browser_*` (Chrome/Chromium). |
+| `browser` | `playwright>=1.50` | Ferramentas de navegador (Chrome/Chromium). |
 | `oauth-store` | `cryptography>=42` | Criptografia Fernet do store OAuth (`QUIMERA_MCP_OAUTH_STORE_KEY`). |
 
 Instalação para desenvolvimento da documentação:

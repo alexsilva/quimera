@@ -70,7 +70,11 @@ def _tool_environment(config: ToolRuntimeConfig) -> dict[str, str]:
     )
 
 
-class WebTool(ToolBase, tool_prefix="web", tool_public_methods=("http_request",)):
+class WebTool(
+    ToolBase,
+    tool_prefix="web",
+    tool_public_methods=("send_http_request", "search_web", "fetch_webpage"),
+):
     """Implementa `WebTool` — busca na web usando curl."""
     _MAX_URLS = 5
     _HTTP_SCHEME = "http://"
@@ -94,7 +98,7 @@ class WebTool(ToolBase, tool_prefix="web", tool_public_methods=("http_request",)
         return raw
 
 
-    def http_request(self, call: ToolCall) -> ToolResult:
+    def send_http_request(self, call: ToolCall) -> ToolResult:
         """Requisição HTTP genérica (GET/POST/PUT/PATCH/DELETE) com corpo e headers."""
         try:
             url, parsed, resolved_ip = self._resolve_public_http_target(
@@ -135,7 +139,7 @@ class WebTool(ToolBase, tool_prefix="web", tool_public_methods=("http_request",)
                 timeout=timeout + 5,
             )
         except subprocess.TimeoutExpired:
-            return ToolResult(ok=False, tool_name=call.name, error=f"http_request excedeu timeout de {timeout}s")
+            return ToolResult(ok=False, tool_name=call.name, error=f"send_http_request excedeu timeout de {timeout}s")
         raw = result.stdout or ""
         header_text, _, body_text = raw.partition("\r\n\r\n")
         if not body_text:
@@ -164,7 +168,7 @@ class WebTool(ToolBase, tool_prefix="web", tool_public_methods=("http_request",)
             content=visible if visible else (result.stderr or header_text),
             exit_code=status_code,
             truncated=truncated,
-            error=None if ok else (result.stderr or first or "http_request falhou"),
+            error=None if ok else (result.stderr or first or "send_http_request falhou"),
             data=result_payload,
         )
 
@@ -178,7 +182,7 @@ class WebTool(ToolBase, tool_prefix="web", tool_public_methods=("http_request",)
             raise ValueError("requer URL http/https válida com host")
         return url, parsed, _resolve_public_address(parsed)
 
-    def web_search(self, call: ToolCall) -> ToolResult:
+    def search_web(self, call: ToolCall) -> ToolResult:
         """Executa uma busca na web usando curl.
 
         Argumentos:
@@ -253,7 +257,7 @@ class WebTool(ToolBase, tool_prefix="web", tool_public_methods=("http_request",)
                 error=f"Falha na busca web: {exc}",
             )
 
-    def web_fetch(self, call: ToolCall) -> ToolResult:
+    def fetch_webpage(self, call: ToolCall) -> ToolResult:
         """Faz download do conteúdo de uma URL.
 
         Argumentos:
@@ -434,47 +438,47 @@ class WebTool(ToolBase, tool_prefix="web", tool_public_methods=("http_request",)
 class WebToolValidator(ValidatableTool):
     """Validação de policy para as ferramentas web."""
 
-    def _validate_web_search(self, call: ToolCall) -> None:
+    def _validate_search_web(self, call: ToolCall) -> None:
         """Valida uma chamada de busca na web."""
         query = call.arguments.get("query", "")
         if not query or not str(query).strip():
-            raise ToolPolicyError("web_search requer 'query' não vazia")
+            raise ToolPolicyError("search_web requer 'query' não vazia")
 
-    def _validate_web_fetch(self, call: ToolCall) -> None:
+    def _validate_fetch_webpage(self, call: ToolCall) -> None:
         """Valida uma chamada de fetch de URL."""
         url = call.arguments.get("url")
         if isinstance(url, str) and url.strip():
             return
-        raise ToolPolicyError("web_fetch requer 'url' não vazia")
+        raise ToolPolicyError("fetch_webpage requer 'url' não vazia")
 
-    def _validate_http_request(self, call: ToolCall) -> None:
+    def _validate_send_http_request(self, call: ToolCall) -> None:
         url = str(call.arguments.get("url", "")).strip()
         if not url:
-            raise ToolPolicyError("http_request requer 'url'")
+            raise ToolPolicyError("send_http_request requer 'url'")
         resolved = url if url.startswith(("http://", "https://")) else f"https://{url}"
         parsed = urllib.parse.urlparse(resolved)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            raise ToolPolicyError("http_request requer URL http/https válida com host")
+            raise ToolPolicyError("send_http_request requer URL http/https válida com host")
         method_name = str(call.arguments.get("method", "GET")).strip().upper() or "GET"
         if method_name not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}:
-            raise ToolPolicyError(f"http_request.method inválido: {method_name}")
+            raise ToolPolicyError(f"send_http_request.method inválido: {method_name}")
         headers = call.arguments.get("headers")
         if headers is not None and not isinstance(headers, dict):
-            raise ToolPolicyError("http_request.headers deve ser objeto")
+            raise ToolPolicyError("send_http_request.headers deve ser objeto")
         if "timeout" in call.arguments:
             try:
                 t = int(call.arguments["timeout"])
             except (TypeError, ValueError) as exc:
-                raise ToolPolicyError("http_request.timeout deve ser inteiro positivo") from exc
+                raise ToolPolicyError("send_http_request.timeout deve ser inteiro positivo") from exc
             if t <= 0:
-                raise ToolPolicyError("http_request.timeout deve ser inteiro positivo")
+                raise ToolPolicyError("send_http_request.timeout deve ser inteiro positivo")
 
 
 
 _WEB_TOOL_NAMES = [
-    "web_search",
-    "web_fetch",
-    "http_request",
+    "search_web",
+    "fetch_webpage",
+    "send_http_request",
 ]
 
 
