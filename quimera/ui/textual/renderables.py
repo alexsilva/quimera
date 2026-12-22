@@ -19,8 +19,6 @@ from rich.table import Table
 from rich.text import Text
 from quimera.domain.execution import ExecutionControlSource, ExecutionControlStatus
 
-_DEFAULT_SECTION_LINE_LIMIT = 20
-
 import quimera.themes as themes
 from quimera.ui.textual.constants import (
     APPROVAL_OPTIONS as _APPROVAL_OPTIONS,
@@ -74,10 +72,6 @@ def _resolve_label(payload, agent: str | None = None) -> str:
 
 
 _thinking_pulse_index = 0
-_DELEGATION_HINT_RE = re.compile(
-    r"(\bdelegate\b|\bdelegar\b|\bdelegação\b|\bdelegacao\b|->|→|=>)",
-    re.IGNORECASE,
-)
 
 
 def advance_thinking_pulse() -> None:
@@ -954,107 +948,6 @@ def _build_turn_summary_renderable(payload, agent: str | None = None):
     return _gutter_row("└", "dim", line)
 
 
-def _orchestrator_section_name(line: str) -> str | None:
-    """Detecta cabeçalhos simples para organizar respostas do orquestrador."""
-    raw = str(line or "").strip()
-    if not raw:
-        return None
-    cleaned = raw.strip("#*-: ").lower()
-    cleaned = cleaned.removesuffix(":").strip()
-    if len(cleaned) > 40:
-        return None
-    if cleaned in {"analise", "análise", "analysis", "raciocinio", "raciocínio"}:
-        return "Análise"
-    if cleaned in {"execucao", "execução", "execution", "plano", "delegacoes", "delegações"}:
-        return "Execução"
-    if cleaned in {"resultado", "result", "sintese", "síntese", "conclusao", "conclusão"}:
-        return "Resultado"
-    return None
-
-
-def _split_orchestrator_sections(content: str) -> list[tuple[str, list[str]]]:
-    """Agrupa texto em seções visuais estáveis para o painel de orquestração."""
-    sections: list[tuple[str, list[str]]] = []
-    current_title = "Análise"
-    current_lines: list[str] = []
-    for line in str(content or "").splitlines():
-        title = _orchestrator_section_name(line)
-        if title:
-            if current_lines:
-                sections.append((current_title, current_lines))
-            current_title = title
-            current_lines = []
-            continue
-        current_lines.append(line)
-    if current_lines or not sections:
-        sections.append((current_title, current_lines))
-    return sections
-
-
-def _orchestrator_line_renderable(line: str, style: str):
-    """Indenta linhas que representam delegações dentro do painel do orquestrador."""
-    text = str(line or "")
-    if _DELEGATION_HINT_RE.search(text):
-        rendered = Text()
-        rendered.append("↳ ", style="dim")
-        rendered.append(text.strip(), style=f"bold {style}")
-        return Padding(rendered, pad=(0, 0, 0, 4))
-    return Padding(Text(text, no_wrap=False, overflow="fold"), pad=(0, 0, 0, 2))
-
-
-def _truncate_section_content(lines: list[str], *, line_limit: int = _DEFAULT_SECTION_LINE_LIMIT) -> tuple[list[str], int]:
-    """Trunca linhas se excederem o limite. line_limit <=0 = sem limite. Retorna (linhas_truncadas, total_original)."""
-    total = len(lines)
-    if line_limit <= 0 or total <= line_limit:
-        return lines, total
-    return lines[:line_limit], total
-
-
-def _build_section_panel(
-    title: str,
-    lines: list[str],
-    style: str,
-    *,
-    expanded: bool = False,
-    line_limit: int = _DEFAULT_SECTION_LINE_LIMIT,
-):
-    """Renderiza uma seção do orquestrador como painel expansível/retrátil."""
-    display_lines, total = _truncate_section_content(lines, line_limit=line_limit)
-    truncated = False
-    if line_limit > 0:
-        truncated = total > line_limit
-
-    indicator = "▾" if expanded else "▸"
-    panel_title = f"[bold {style}]{indicator} {title}[/bold {style}]"
-    border = style if expanded else f"dim {style}"
-
-    inner_parts = []
-    for line in (display_lines or [""]):
-        inner_parts.append(_orchestrator_line_renderable(line, style))
-
-    if truncated:
-        remaining = total - line_limit
-        hint = Text()
-        hint.append(f"\n  ... +{remaining} linhas", style=f"dim {style}")
-        hint.append("  ", style="dim")
-        hint.append("[expandir]", style=f"bold {style} underline")
-        inner_parts.append(Padding(hint, pad=(0, 0, 0, 2)))
-
-    body = Group(*inner_parts) if inner_parts else Text("")
-    return Panel(body, title=panel_title, border_style=border, padding=(0, 1))
-
-
-def _build_orchestrator_body(content: str, style: str):
-    """Cria corpo visual do orquestrador com seções colapsáveis e truncamento."""
-    sections = _split_orchestrator_sections(content)
-    parts = []
-    for idx, (title, lines) in enumerate(sections):
-        expanded = title == "Resultado"
-        line_limit = _DEFAULT_SECTION_LINE_LIMIT if not expanded else 0
-        parts.append(_build_section_panel(title, lines, style, expanded=expanded, line_limit=line_limit))
-    return Group(*parts) if parts else Text("")
-
-
 def _build_question_overlay(payload) -> Panel:
     """Monta o overlay visual de pergunta usado pela UI Textual."""
     data = payload or {}
@@ -1224,14 +1117,12 @@ def _render_event(event: TextualUiEvent):
         label = _resolve_label(payload, event.agent)
         style = str(payload.get("style", "cyan") or "cyan")
         theme_name = str(payload.get("theme", themes.DEFAULT_THEME) or themes.DEFAULT_THEME)
-        is_orchestrator = bool(payload.get("orchestrator", False))
         block = _render_turn_block(
             theme_name,
             label,
             style,
             content=content,
             render_mode=str(payload.get("render_mode") or "auto"),
-            is_orchestrator=is_orchestrator,
         )
         turn_summary = payload.get("turn_summary")
         tool_lines = payload.get("tool_lines")
@@ -1571,17 +1462,9 @@ def _render_turn_block(
     streaming: bool = False,
     render_mode: str = "auto",
     muted_body: bool = False,
-    is_orchestrator: bool = False,
     header_marker_style: str | None = None,
 ):
     """Monta bloco estruturado de turno: header -> corpo -> tools."""
-    if is_orchestrator and content:
-        return Panel(
-            _build_orchestrator_body(content or "", style),
-            title=f"[bold {style}][Orquestrador] {label}[/bold {style}]",
-            border_style="blue",
-            padding=(0, 1),
-        )
     parts = []
     if include_header:
         parts.append(

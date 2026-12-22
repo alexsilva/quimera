@@ -3382,7 +3382,8 @@ def test_textual_render_event_does_not_infer_human_delegator():
     assert "teste visual" in output
 
 
-def test_textual_render_event_orchestrator_uses_sectioned_panel():
+def test_textual_render_event_orchestrator_response_renders_as_standard_message():
+    """Resposta do orquestrador usa o render padrão, sem painel de seções."""
     event = TextualUiEvent(
         "agent_message",
         {
@@ -3400,11 +3401,12 @@ def test_textual_render_event_orchestrator_uses_sectioned_panel():
     console.print(_render_event(event))
     output = console.export_text()
 
-    assert "[Orquestrador] Claude" in output
-    assert "Análise" in output
-    assert "Execução" in output
-    assert "Resultado" in output
-    assert "↳ delegate -> codex: escrever testes" in output
+    assert "[Orquestrador]" not in output
+    assert "Análise:" in output
+    assert "Execução:" in output
+    assert "Resultado:" in output
+    assert "↳" not in output
+    assert "delegate -> codex: escrever testes" in output
 
 
 def test_textual_render_event_limits_multiline_tool_results_by_line_count():

@@ -53,7 +53,6 @@ CONTRACT = [
     "reset_visual_state",
     "agent_window_controller",
     "set_profile_resolver",
-    "set_orchestrator",
     "supports_agent_feed",
     "supports_structured_agent_activity",
     "theme_name",
@@ -150,7 +149,6 @@ class TestRendererBaseContract(unittest.TestCase):
             self.assertIsNone(status)
         self.assertIsNone(renderer.agent_window_controller("a"))
         self.assertIsNone(renderer.set_profile_resolver(lambda agent: None))
-        self.assertIsNone(renderer.set_orchestrator("a"))
         with renderer.selection_window(metadata={}):
             pass
         with renderer.approval_window(title="t"):

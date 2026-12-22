@@ -87,7 +87,6 @@ class TextualRenderer(RendererBase):
         # exemplo) continua sendo delas, e não da outra execução aberta.
         self._closed_run_ids: OrderedDict[str, None] = OrderedDict()
         self._run_context_lock = threading.RLock()
-        self._orchestrator_agent: str | None = None
 
     @property
     def theme_name(self) -> str:
@@ -119,10 +118,6 @@ class TextualRenderer(RendererBase):
     def update_submission_status(self, submission_id: str, status: str, **metadata):
         """Encaminha o lifecycle do prompt para o turno humano no feed."""
         return self._bridge.update_submission_status(submission_id, status, **metadata)
-
-    def set_orchestrator(self, agent_name: str | None) -> None:
-        """Define qual agente é o orquestrador ativo."""
-        self._orchestrator_agent = str(agent_name).lower().strip() if agent_name else None
 
     def _resolve_agent_label(self, agent: str) -> str:
         """Retorna label formatada com ícone do agente, ex: '🔮  Claude'."""
@@ -161,8 +156,6 @@ class TextualRenderer(RendererBase):
             # Identidade explícita vence: misturar o contexto de outra execução
             # (transport, delegation_id) corromperia a chave do cartão.
             payload.update(self._agent_run_context(agent_name))
-        if self._orchestrator_agent and agent_name.lower().strip() == self._orchestrator_agent:
-            payload["orchestrator"] = True
         if extra:
             payload.update(extra)
         return payload

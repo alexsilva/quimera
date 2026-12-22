@@ -290,9 +290,6 @@ class RendererBase:
         """Abre a configuração de conexão quando a UI oferece modal próprio."""
         return False
 
-    def set_orchestrator(self, agent_name):
-        return None
-
     # ------------------------------------------------------------------
     # Temas
     # ------------------------------------------------------------------

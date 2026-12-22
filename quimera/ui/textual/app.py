@@ -224,11 +224,6 @@ class QuimeraTextualApp(App):
         self._bridge_drain_timer = self.set_interval(0.05, self._drain_bridge_events)
         self._active_agent_timer = self.set_interval(0.2, self._poll_active_agent)
         self._thinking_pulse_timer = self.set_interval(0.25, self._pulse_thinking_marker)
-        renderer = getattr(self._quimera_app, "renderer", None)
-        if renderer is not None:
-            _orq = getattr(getattr(self._quimera_app, "agent_pool", None), "orchestrator_agent", None)
-            if _orq:
-                renderer.set_orchestrator(_orq)
         self._worker_thread = threading.Thread(
             target=self._run_quimera_app,
             daemon=True,
