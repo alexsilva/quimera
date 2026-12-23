@@ -225,6 +225,41 @@ def test_prompt_submission_scrolls_to_end_once():
     asyncio.run(run())
 
 
+def test_rules_show_completion_submits_on_single_enter():
+    from quimera.app.completion_dropdown import CompletionDropdown
+
+    gate = SimpleNamespace(
+        completions_for=lambda value: (
+            ["/rules"]
+            if value == "/rules"
+            else ["/rules show", "/rules edit"]
+            if value == "/rules "
+            else ["/rules show"]
+            if value == "/rules show"
+            else []
+        ),
+        _build_toolbar_renderable=lambda: "",
+    )
+    app, bridge = _app(input_gate=gate)
+
+    async def run() -> None:
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            await pilot.press(
+                "/", "r", "u", "l", "e", "s", "space", "s", "h", "o", "w"
+            )
+            await _settle(pilot)
+            dropdown = app.query_one(CompletionDropdown)
+            assert dropdown.has_class("-show")
+            assert dropdown.get_selected() == "/rules show"
+
+            await pilot.press("enter")
+            await _settle(pilot)
+            assert bridge.input_queue.get_nowait() == "/rules show"
+
+    asyncio.run(run())
+
+
 def test_control_command_submission_does_not_leave_scroll_flag_armed():
     # /agentes sem argumento é controle: não espelha turno humano no feed,
     # então nenhum sync consome a flag no envio. Ela não pode sobrar.

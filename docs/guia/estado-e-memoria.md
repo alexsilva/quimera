@@ -16,7 +16,7 @@ Dados persistentes típicos:
     index.json
     data/
       context/
-      prompts/
+      rules/
       logs/
       tasks.db
 ```
@@ -40,6 +40,22 @@ data/context/minha_branch/persistent.md
 ```
 
 Use `/context-branch <nome>` para separar memórias de iniciativas diferentes no mesmo repositório.
+
+## Regras do prompt
+
+O texto base editável das regras fica versionado em `quimera/rules.md`; os
+blocos condicionais de fluxo (`<!-- IF:... -->`) permanecem no template
+`quimera/prompt.md`. `/rules show` mostra as regras efetivas e `/rules edit`
+cria uma versão do workspace antes de abrir o editor:
+
+```text
+data/rules/_default/rules.md
+data/rules/minha_branch/rules.md
+```
+
+Como o próprio Quimera é editado como workspace, editar suas regras cria a
+versão no armazenamento do workspace sem modificar o `quimera/rules.md`
+versionado no repositório.
 
 ## Contexto de sessão
 

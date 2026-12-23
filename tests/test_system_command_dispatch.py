@@ -84,7 +84,7 @@ def test_exact_commands_and_aliases_do_not_accept_arguments(layer, command):
 
 
 @pytest.mark.parametrize("command", [
-    "/bugs", "/stats", "/connect", "/disconnect", "/prompt", "/debate", "/workflow",
+    "/bugs", "/stats", "/connect", "/disconnect", "/prompt", "/rules", "/debate", "/workflow",
     "/reset", "/policy", "/sandbox", "/context-edit", "/context-branch", "/context",
     "/stop",
 ])
@@ -104,7 +104,7 @@ def test_task_keeps_its_historical_unrestricted_prefix_matching(layer, command):
 
 @pytest.mark.parametrize("command", [
     "/help", "/agents", "/bugs", "/stats", "/connect cli", "/disconnect cli", "/clear",
-    "/reload", "/prompt", "/task", "/debate", "/workflow", "/reset", "/approve-all",
+    "/reload", "/prompt", "/rules", "/task", "/debate", "/workflow", "/reset", "/approve-all",
     "/approve", "/policy", "/sandbox", "/context-edit", "/context-branch", "/context",
     "/stop",
     "s/cli", "o/cli", "r/", "/g", "/r", "/aa",

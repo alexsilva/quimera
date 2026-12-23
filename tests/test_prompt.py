@@ -1159,6 +1159,44 @@ def test_prompt_parser_reads_multiple_sequential_top_level_blocks():
     assert [block.content for block in blocks] == ["Mensagem anterior", "Pedido de agora", "ok"]
 
 
+def test_rules_use_workspace_override_and_keep_conditional_flows_in_template(tmp_path):
+    from types import SimpleNamespace
+
+    override = tmp_path / "rules.md"
+    override.write_text("- Regra própria para {user_name}.\n", encoding="utf-8")
+    session_state = {
+        "session_id": "s1",
+        "current_job_id": 1,
+        "workspace_root": "/tmp/ws",
+        "current_dir": ".",
+    }
+    builder = PromptBuilder(
+        context_manager=_make_context_manager(""),
+        session_state=session_state,
+        user_name="Ana",
+        orchestrator_provider=lambda: "gemini",
+        workspace=SimpleNamespace(rules_persistent=override, cwd=tmp_path),
+    )
+
+    prompt = builder.build(agent="codex", history=[{"role": "human", "content": "oi"}])
+    rules = _extract_block(prompt, "rules")
+
+    assert rules.startswith("- Regra própria para ANA.")
+    assert "Mantenha foco" not in rules
+    assert "Valide APENAS se:" in rules
+    assert "ORQUESTRADOR desta sessão" not in rules
+
+    prompt_orch = builder.build(
+        agent="gemini",
+        history=[{"role": "human", "content": "oi"}],
+        is_first_speaker=True,
+    )
+    rules_orch = _extract_block(prompt_orch, "rules")
+    assert rules_orch.startswith("- Regra própria para ANA.")
+    assert "Você é o ORQUESTRADOR desta sessão" in rules_orch
+    assert "Valide APENAS se:" not in rules_orch
+
+
 def test_prompt_parser_extracts_title_from_opening_tag():
     """PromptBlock expõe title parseado, sem obrigar consumidores a parsearem tag."""
     rendered = '<rules title="Suas regras">\n- Faça o certo.\n</rules>'

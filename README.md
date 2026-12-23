@@ -21,7 +21,7 @@ O Quimera coordena agentes (CLI e OpenAI-compatible), mantém estado compartilha
 - `quimera/runtime/tools/delegate.py`: `delegate_task` — delegação entre agentes via MCP (cross-MCP).
 - `quimera/profiles/`: catálogo de agentes e metadados de capacidade. Cada profile injeta configuração MCP no formato nativo do agente.
 - `quimera/ui/`: renderização terminal (temas, densidade, stream e resumo).
-- `quimera/prompt.md`: template do chat com o humano. `quimera/delegate_prompt.md`: template usado quando um agente delega para outro (`delegate_task`, debate), sem nome do humano, histórico ou contexto persistente. `quimera/task_prompt.md` / `quimera/task_reviewer_prompt.md`: templates de `/task`. Todos usam blocos condicionais `<!-- IF:... -->`.
+- `quimera/prompt.md`: template do chat com o humano. `quimera/rules.md`: texto base editável das regras do prompt (os blocos condicionais de fluxo continuam no template). `quimera/delegate_prompt.md`: template usado quando um agente delega para outro (`delegate_task`, debate), sem nome do humano, histórico ou contexto persistente. `quimera/task_prompt.md` / `quimera/task_reviewer_prompt.md`: templates de `/task`. Os templates usam blocos condicionais `<!-- IF:... -->`.
 
 ## Requisitos
 
@@ -153,6 +153,7 @@ python quimera.py --help
 - `/connect <agente>`: configura conexão no próprio chat.
 - `/disconnect <agente>`: remove conexão de agente.
 - `/prompt [agente]`: preview do prompt final (debug operacional).
+- `/rules [show|edit]`: mostra as regras do prompt ou cria/edita a versão do workspace no editor.
 - `/context`: mostra contexto persistente/sessão.
 - `/context-edit`: edita contexto persistente no editor.
 - `/context-branch`: branching de contexto.

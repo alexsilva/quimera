@@ -9,6 +9,7 @@ from .memory_selector import MemorySelector
 from .prompt_budget import PromptBudget
 from .prompt_kinds import PromptKind, coerce_prompt_kind
 from .prompt_templates import PromptText, get_prompt_template
+from .rules import load_effective_rules_text
 from .shared_state_presenter import SharedStatePresenter
 from .bugs import BugStore, format_bug_context
 
@@ -197,6 +198,11 @@ class PromptBuilder:
             recent_conversation = ""
             shared_state_json, completed_task_results = "", ""
 
+        rendered_user_name = self.memory_selector.user_name.upper() if is_chat_prompt else ""
+        # Carrega as regras editáveis (versão do workspace ou rules.md base);
+        # os blocos condicionais de fluxo continuam no template prompt.md.
+        rules_text = self._build_rules_text(rendered_user_name) if is_chat_prompt else ""
+
         # As métricas de comportamento não são mais injetadas no prompt: elas
         # permanecem sendo coletadas e ficam disponíveis ao humano via `/stats`.
         execution_state = self._build_execution_state_block(shared_state)
@@ -206,7 +212,7 @@ class PromptBuilder:
         prompt_text = template.render_prompt(
             normalized_prompt_kind,
             agent=agent,
-            user_name=self.memory_selector.user_name.upper() if is_chat_prompt else "",
+            user_name=rendered_user_name,
             agents=agents_list,
             route_agents=route_agents,
             is_orchestrator=is_orchestrator,
@@ -245,6 +251,7 @@ class PromptBuilder:
             recent_conversation=recent_conversation,
             execution_mode_prompt=execution_mode_prompt,
             bug_context_raw=bug_context_raw,
+            rules_text=rules_text,
         )
         if debug:
             metrics = self.prompt_budget.measure(
@@ -288,6 +295,11 @@ class PromptBuilder:
                 value = "; ".join(str(v) for v in value)
             lines.append(f"- {label}: {value}")
         return "\n".join(lines) if lines else ""
+
+    def _build_rules_text(self, user_name: str) -> str:
+        """Carrega as regras efetivas e substitui ``{user_name}`` pelo valor informado."""
+        text = load_effective_rules_text(self.workspace)
+        return text.replace("{user_name}", user_name or "")
 
     def _build_bugs_context(self, shared_state, session_id: str) -> str:
         if not isinstance(shared_state, dict):

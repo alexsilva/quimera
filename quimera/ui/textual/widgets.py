@@ -429,7 +429,7 @@ class _CompletionInput(Input):
         await self._await_pending_clipboard_paste()
         dropdown = self.app.query_one(CompletionDropdown)
         selected = dropdown.get_selected()
-        if selected is not None:
+        if selected is not None and selected.strip() != self.user_value.strip():
             self._set_user_value(f"{selected} ")
             dropdown.hide()
             return

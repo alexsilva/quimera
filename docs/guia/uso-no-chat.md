@@ -61,6 +61,7 @@ Use com cuidado: agentes com ferramentas podem editar arquivos e executar comand
 - `/context-edit` edita o contexto persistente.
 - `/context-branch <nome>` separa contexto por branch lógica.
 - `/prompt [agente]` mostra prévia do prompt final para depuração.
+- `/rules [show|edit]` mostra as regras ativas do prompt; `edit` cria a versão do workspace (se ainda não existir) e abre no editor, sem alterar o `quimera/rules.md` versionado. Os blocos condicionais de fluxo (`IF`) continuam fixos no template do prompt.
 
 ## Limpar ou sair
 

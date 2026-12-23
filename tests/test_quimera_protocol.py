@@ -1141,6 +1141,14 @@ class ProtocolTests(unittest.TestCase):
         """Verifica que available internal commands include prompt."""
         self.assertIn(CMD_PROMPT, QuimeraApp._available_internal_commands())
 
+    def test_available_internal_commands_include_rules(self):
+        """Verifica que /rules participa de comandos internos e autocomplete."""
+        from quimera.ui.commands import CMD_RULES
+
+        self.assertIn(CMD_RULES, QuimeraApp._available_internal_commands())
+        app = QuimeraApp.__new__(QuimeraApp)
+        self.assertEqual(list(app._command_argument_resolver(CMD_RULES, "")), ["show", "edit"])
+
     def test_available_internal_commands_include_connect(self):
         """Verifica que available internal commands include connect."""
         self.assertIn(CMD_CONNECT, QuimeraApp._available_internal_commands())
@@ -5280,12 +5288,16 @@ class MetricsFeedbackTests(unittest.TestCase):
         self.assertNotIn("continue do ponto já avançado", prompt_template._load().lower())
 
     def test_base_rules_are_concise(self):
-        """Regras base devem estar inline no template principal."""
+        """Regras base ficam no rules.md versionado; o template mantém os fluxos IF."""
+        from quimera.rules import load_base_rules_text
+
         main = prompt_template._load().lower()
+        rules = load_base_rules_text().lower()
         self.assertIn("humano", main)
-        self.assertIn("prioridade", main)
-        self.assertIn("foco", main)
-        self.assertIn("continuação direta do mesmo chat", main)
+        self.assertIn("prioridade", rules)
+        self.assertIn("foco", rules)
+        self.assertIn("continuação direta do mesmo chat", rules)
+        self.assertNotIn("<!-- if:", rules)
 
 
     def test_main_template_does_not_embed_static_tool_instructions_block(self):

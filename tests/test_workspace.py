@@ -21,6 +21,22 @@ class TestWorkspace(unittest.TestCase):
         self.addCleanup(self._tmp_base_patcher.stop)
         self.addCleanup(self._tmp_base_dir.cleanup)
 
+    def test_rules_persistent_is_isolated_by_branch(self):
+        """A versão do workspace das regras segue a branch ativa."""
+        with tempfile.TemporaryDirectory() as base_dir, tempfile.TemporaryDirectory() as proj_tmp:
+            base = Path(base_dir)
+            proj = Path(proj_tmp) / "proj"
+            proj.mkdir()
+            with patch("quimera.workspace.find_base_writable", lambda dirs: base):
+                ws = Workspace(proj)
+                default_path = ws.rules_persistent
+                ws.set_branch("feature/rules")
+                branch_path = ws.rules_persistent
+
+            self.assertEqual(default_path, ws.root / "data" / "rules" / "_default" / "rules.md")
+            self.assertEqual(branch_path, ws.root / "data" / "rules" / "feature_rules" / "rules.md")
+            self.assertNotEqual(default_path, branch_path)
+
     def test_find_writable_prefers_writable_candidate(self):
         """Verifica que find_base_writable prefere o primeiro diretório gravável encontrado."""
         # cria dois diretórios; o primeiro será torna-se não gravável

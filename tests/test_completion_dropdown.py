@@ -24,7 +24,7 @@ class _TestInput(Input):
     async def action_submit(self) -> None:
         dropdown = self.app.query_one(CompletionDropdown)
         selected = dropdown.get_selected()
-        if selected is not None:
+        if selected is not None and selected.strip() != self.value.strip():
             self.value = f"{selected} "
             self.cursor_position = len(self.value)
             dropdown.hide()

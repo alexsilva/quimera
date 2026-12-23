@@ -24,6 +24,7 @@ from ..ui.commands import (
     CMD_POLICY,
     CMD_SANDBOX,
     CMD_PROMPT,
+    CMD_RULES,
     CMD_RELOAD,
     CMD_RESET,
     CMD_STATS,
@@ -129,6 +130,7 @@ class AppSystemLayer:
         CMD_CONNECT: "_handle_connect_command",
         CMD_DISCONNECT: "_handle_disconnect_command",
         CMD_PROMPT: "_handle_prompt_command",
+        CMD_RULES: "_handle_rules_command",
         CMD_DEBATE: "_handle_debate_command",
         CMD_WORKFLOW: "_handle_workflow_command",
         CMD_RESET: "_handle_reset_command",
@@ -734,6 +736,26 @@ class AppSystemLayer:
             return True
         preview = self._build_prompt_preview_message(target, is_first_speaker=not is_follower)
         self._display.show_prompt_preview(target, preview)
+        return True
+
+    def _handle_rules_command(self, command: str, renderer: Any) -> bool:
+        parts = command[len(CMD_RULES):].strip().split()
+        sub = parts[0].lower() if parts else "show"
+        workspace = getattr(self.context_manager, "workspace", None)
+        if workspace is None:
+            workspace = getattr(self._prompt_builder, "workspace", None)
+        if workspace is None:
+            self._display.show_warning_message("Comando /rules indisponível nesta sessão.")
+            return True
+        if sub not in {"show", "edit"}:
+            self._display.show_warning_message("Uso: /rules [show|edit]")
+            return True
+        from ..rules import RulesManager
+        manager = RulesManager(workspace, renderer)
+        if sub == "edit":
+            manager.edit()
+        else:
+            manager.show()
         return True
 
     def _handle_task_command(self, command: str, renderer: Any) -> bool:

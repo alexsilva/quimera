@@ -45,6 +45,7 @@ from ..ui.commands import (
     CMD_POLICY,
     CMD_SANDBOX,
     CMD_PROMPT,
+    CMD_RULES,
     CMD_RELOAD,
     CMD_RESET,
     CMD_STOP,
@@ -195,6 +196,7 @@ class CoreFacadeMixin:
             CMD_POLICY,
             CMD_SANDBOX,
             CMD_PROMPT,
+            CMD_RULES,
             CMD_RELOAD,
             CMD_RESET,
             CMD_STOP,
@@ -230,6 +232,8 @@ class CoreFacadeMixin:
             return ["show", "edit", "branch", "resumer"]
         if command == CMD_PROMPT:
             return sorted(self.agent_pool)
+        if command == CMD_RULES:
+            return ["show", "edit"]
         if command in {CMD_CONNECT, CMD_DISCONNECT}:
             return self.system_layer.list_connected_agents()
         if command == CMD_BUGS:

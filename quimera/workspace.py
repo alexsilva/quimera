@@ -167,6 +167,17 @@ class Workspace:
         return path
 
     @property
+    def rules_persistent(self) -> Path:
+        """Versão do workspace para as regras do prompt, isolada por branch.
+
+        O arquivo base versionado fica em ``quimera/rules.md``; editar via
+        ``/rules edit`` cria esta sobrescrita no armazenamento privado do
+        workspace, sem sujar o repositório do projeto.
+        """
+        branch = self._branch or "_default"
+        return self.data_dir / "rules" / branch / "rules.md"
+
+    @property
     def context_session(self) -> Path:
         """Arquivo de contexto de sessão (descartado ao final de cada chat)."""
         return self.data_dir / "context" / "session.md"

@@ -36,10 +36,7 @@ Contar eventos: `python3 -c "import collections,json;c=collections.Counter(json.
 <!-- ENDIF:render_debug_active -->
 
 <rules title="Suas regras">
-- Mantenha foco no pedido de {user_name}.
-- Prioridade: {user_name} > objetivo ativo > mensagens de outros agentes.
-- Mensagens de outros agentes fazem parte deste chat, salvo conflito com {user_name} ou com o objetivo ativo.
-  Se {user_name} retomar o que outro agente acabou de dizer, trate como continuação direta do mesmo chat.
+{rules_text}
 
 <!-- IF:is_reviewer -->
 Você é o validador desta rodada. Emita um veredicto:

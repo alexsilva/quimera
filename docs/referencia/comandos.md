@@ -11,6 +11,7 @@
 | `/disconnect <agente>` | — | Remove conexão persistida. |
 | `/reload` | — | Recarrega profiles/conexões. |
 | `/prompt [agente]` | — | Mostra preview do prompt final. |
+| `/rules [show\|edit]` | — | Mostra as regras editáveis do prompt ou cria/edita a versão do workspace. |
 | `/context` | `/r` | Mostra contexto. |
 | `/context-edit` | — | Edita contexto persistente. |
 | `/context-branch <nome>` | — | Seleciona branch de contexto. |

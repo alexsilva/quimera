@@ -139,6 +139,86 @@ def test_textual_input_gate_prefixes_labeled_completions():
     assert gate.completions_for("/stop #2 ") == []
 
 
+def test_completion_input_enter_submete_comando_completo_em_vez_de_reaplicar_completion():
+    from textual.app import App, ComposeResult
+    from textual.widgets import Input
+
+    from quimera.app.completion_dropdown import CompletionDropdown
+    from quimera.ui.textual.bridge import TextualUiBridge
+    from quimera.ui.textual.widgets import _CompletionInput
+
+    gate = TextualUiBridge().create_input_gate(
+        command_resolver=lambda: ["/rules", "/help"],
+        argument_resolver=lambda command, partial: (
+            ["show", "edit"] if command == "/rules" else []
+        ),
+    )
+
+    class InputApp(App):
+        def __init__(self) -> None:
+            super().__init__()
+            self.submitted_values: list[str] = []
+
+        def compose(self) -> ComposeResult:
+            yield CompletionDropdown()
+            yield _CompletionInput(id="input", prefix="Alex: ")
+
+        def on_input_changed(self, event: Input.Changed) -> None:
+            if not isinstance(event.input, _CompletionInput):
+                return
+            dropdown = self.query_one(CompletionDropdown)
+            value = event.input.user_value
+            if value.startswith("/"):
+                dropdown.set_completions(gate.completions_for(value))
+                dropdown.filter(value)
+            else:
+                dropdown.hide()
+
+        def on_input_submitted(self, event: Input.Submitted) -> None:
+            event.stop()
+            self.submitted_values.append(event.input.submission_value)
+            event.input.reset_to_prefix()
+
+    async def run_test() -> None:
+        app = InputApp()
+        async with app.run_test(size=(100, 24)) as pilot:
+            widget = app.query_one("#input", _CompletionInput)
+            widget.focus()
+
+            def key_for(char: str) -> str:
+                return {" ": "space", "/": "slash"}.get(char, char)
+
+            for ch in "/rules show":
+                await pilot.press(key_for(ch))
+            await pilot.pause()
+            dropdown = app.query_one(CompletionDropdown)
+            assert dropdown.has_class("-show")
+            assert dropdown.get_selected() == "/rules show"
+
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.submitted_values == ["/rules show"]
+
+            widget._set_user_value("")
+            await pilot.pause()
+            for ch in "/rul":
+                await pilot.press(key_for(ch))
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+            assert widget.user_value == "/rules "
+            assert [c.value for c in dropdown._filtered] == ["/rules show", "/rules edit"]
+
+            for ch in "show":
+                await pilot.press(ch)
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.submitted_values == ["/rules show", "/rules show"]
+
+    asyncio.run(run_test())
+
+
 def test_textual_input_gate_get_line_buffer_returns_empty():
     from quimera.ui.textual.bridge import TextualUiBridge
 

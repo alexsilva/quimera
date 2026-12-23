@@ -33,14 +33,18 @@ workspaces/<cwd_hash>/
       _default/persistent.md
       session.md
       previous_session.md
-    prompts/
-      _default/prompt.md
+    rules/
+      _default/rules.md
     logs/
       sessions/
       render/
       metrics/
     tasks.db
 ```
+
+`rules/<branch>/rules.md` é a versão do workspace das regras do prompt,
+criada por `/rules edit`; o texto base versionado fica em `quimera/rules.md`
+e os blocos condicionais de fluxo continuam no template `quimera/prompt.md`.
 
 `cwd_hash` é derivado do caminho absoluto do diretório de trabalho. O
 `mcp-connections.json` combina exceções ao padrão global de ativação

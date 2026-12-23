@@ -19,6 +19,7 @@ from quimera.ui.commands import (
     CMD_POLICY,
     CMD_SANDBOX,
     CMD_PROMPT,
+    CMD_RULES,
     CMD_RELOAD,
     CMD_RESET,
     CMD_STATS,
@@ -906,6 +907,37 @@ def test_handle_command_prompt_preview():
         with patch.object(layer, "_build_prompt_preview_message", return_value="preview"):
             assert layer.handle_command(f"{CMD_PROMPT} codex") is True
             app.renderer.show_prompt_preview.assert_called_once_with("codex", "preview")
+
+
+def test_handle_command_rules_show_and_edit(tmp_path):
+    """/rules [show|edit] exibe as regras e cria a versão do workspace ao editar."""
+    app = make_app()
+    rules_path = tmp_path / "data" / "rules" / "_default" / "rules.md"
+    app.context_manager = SimpleNamespace(
+        workspace=SimpleNamespace(rules_persistent=rules_path),
+    )
+    layer = system_layer_from_app(app)
+
+    assert layer.handle_command(CMD_RULES) is True
+    assert any("Mantenha foco" in msg for msg in app.renderer.system_messages)
+
+    with patch("quimera.rules.Editor") as editor_cls:
+        assert layer.handle_command(f"{CMD_RULES} edit") is True
+
+    assert rules_path.exists()
+    assert "Mantenha foco" in rules_path.read_text(encoding="utf-8")
+    editor_cls.return_value.open_file.assert_called_once_with(rules_path)
+
+    assert layer.handle_command(f"{CMD_RULES} inválido") is True
+    assert "Uso: /rules [show|edit]" in app.renderer.warning_messages
+
+
+def test_handle_command_rules_without_workspace_warns():
+    app = make_app()
+    layer = system_layer_from_app(app)
+
+    assert layer.handle_command(CMD_RULES) is True
+    assert app.renderer.warning_messages[-1] == "Comando /rules indisponível nesta sessão."
 
 
 def test_handle_command_returns_false_for_unknown_command():
