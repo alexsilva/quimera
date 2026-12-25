@@ -1,4 +1,5 @@
 """Componentes de `quimera.profiles.opencode`."""
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -155,8 +156,13 @@ def _insert_opencode_model(cmd: list[str], model: str | None) -> list[str]:
     return [*cmd[:insert_at], "--model", model, *cmd[insert_at:]]
 
 
+@dataclass
 class OpenCodeProfile(ExecutionProfile):
     """Profile do OpenCode v2 com suporte a MCP via OPENCODE_CONFIG_CONTENT."""
+
+    # Canal validado live no OpenCode; demais perfis CLI seguem folded até
+    # validação própria. Override explícito por conexão continua prevalecendo.
+    system_prompt_channel: str = "config"
 
     def configure_with_model(self, model_id: str) -> CliConnection:
         """Retorna conexão CLI do OpenCode v2 com ``--model`` depois de ``run``."""
@@ -229,8 +235,7 @@ class OpenCodeProfile(ExecutionProfile):
         if system_prompt_file and str(system_prompt_file).strip():
             # ``instructions`` no OpenCode é uma lista de arquivos/globs/URLs
             # (docs v2). O system vai num arquivo temporário; só é injetado
-            # quando o canal "config" é explicitamente solicitado (default
-            # permanece folded).
+            # quando o canal "config" está ativo (default do OpenCode).
             config["instructions"] = [str(system_prompt_file)]
         return json.dumps(config)
 

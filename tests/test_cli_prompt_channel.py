@@ -283,19 +283,38 @@ def test_opencode_config_channel_preserves_permissions_mcp_and_moves_system():
     _assert_partition(PromptKind.CHAT, system_text, plan.stdin_text)
 
 
-def test_opencode_default_and_unsupported_channels_fold():
+def test_opencode_default_channel_is_config_and_folded_remains_opt_out():
     prompt = _blocks_prompt()
-    default_profile = _opencode("folded")
+    default_profile = get_profile("opencode")
+    assert default_profile is not None
+    assert default_profile.declared_system_prompt_channel() == "config"
     plan = default_profile.prepare_cli_prompt(
         prompt,
-        cmd=list(default_profile.cmd),
+        cmd=list(default_profile.effective_cmd()),
+        prompt_as_arg=default_profile.effective_prompt_as_arg(),
+        extra_env={},
+    )
+    assert plan.channel == "config"
+    assert plan.cleanup_paths
+    config = json.loads(plan.extra_env["OPENCODE_CONFIG_CONTENT"])
+    assert config["instructions"] == [plan.cleanup_paths[0]]
+    system_path = Path(plan.cleanup_paths[0])
+    _assert_partition(
+        PromptKind.CHAT, system_path.read_text(encoding="utf-8"), plan.stdin_text
+    )
+    system_path.unlink()
+
+    folded_profile = _opencode("folded")
+    folded_plan = folded_profile.prepare_cli_prompt(
+        prompt,
+        cmd=list(folded_profile.cmd),
         prompt_as_arg=False,
         extra_env={"OPENCODE_CONFIG_CONTENT": "antigo"},
     )
-    assert plan.channel == "folded"
-    assert plan.extra_env["OPENCODE_CONFIG_CONTENT"] == "antigo"
-    assert plan.cleanup_paths == ()
-    assert "CONTEUDO[header]" in str(plan.stdin_text)
+    assert folded_plan.channel == "folded"
+    assert folded_plan.extra_env["OPENCODE_CONFIG_CONTENT"] == "antigo"
+    assert folded_plan.cleanup_paths == ()
+    assert "CONTEUDO[header]" in str(folded_plan.stdin_text)
 
     flag_profile = _opencode("flag")
     flag_plan = flag_profile.prepare_cli_prompt(
@@ -373,9 +392,9 @@ def test_codex_unsupported_channel_and_without_system_fold():
     assert plan.cleanup_paths == ()
 
 
-def test_default_profiles_remain_folded_until_explicit_opt_in():
+def test_claude_and_codex_default_profiles_remain_folded_until_explicit_opt_in():
     prompt = _blocks_prompt()
-    for name in ("claude", "opencode", "codex"):
+    for name in ("claude", "codex"):
         profile = get_profile(name)
         assert profile is not None
         assert profile.declared_system_prompt_channel() == "folded"

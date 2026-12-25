@@ -376,7 +376,8 @@ class ExecutionProfile:
     stderr_noise: FrozenSet[str] = field(default_factory=frozenset)
     stderr_noise_patterns: Tuple[str, ...] = field(default_factory=tuple)
     # Canal de entrega do system prompt em CLIs. Só usar quando explícito.
-    # Valores: native_roles|flag|config|folded. Default folded (legado).
+    # Valores: native_roles|flag|config|folded. Default folded (legado);
+    # OpenCode sobrescreve para config após validação live.
     system_prompt_channel: str = "folded"
     dynamic: bool = False
     # Connection override (carregado automaticamente do base_dir)
