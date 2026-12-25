@@ -3103,6 +3103,64 @@ def test_agent_client_call_dynamic_opencode_base_passes_env_for_cli_to_run(rende
         profile.set_mcp_socket_path(original_mcp_socket)
 
 
+def test_agent_client_merges_connection_opencode_config_instead_of_overwriting(renderer):
+    """Config customizada da conexão sobrevive ao env_for_cli do OpenCode."""
+    client = AgentClient(renderer)
+    profile = register_connection_profile(
+        "opencode-dyn-config-test", metadata={"profile": "opencode"}
+    )
+    assert isinstance(profile, OpenCodeProfile)
+
+    original_mcp_socket = profile._mcp_socket_path
+    original_override = profile._connection_override
+    try:
+        profile.set_mcp_socket_path("/tmp/quimera.sock")
+        custom_config = {
+            "instructions": ["/tmp/custom-instructions.md"],
+            "theme": "dark",
+            "permissions": [{"action": "read", "resource": "*", "effect": "allow"}],
+            "mcp": {
+                "servers": {
+                    "custom": {"type": "remote", "url": "http://example.invalid"},
+                }
+            },
+        }
+        profile._connection_override = CliConnection(
+            cmd=["opencode", "run"],
+            env={
+                "BASE_ENV": "1",
+                "OPENCODE_CONFIG_CONTENT": json.dumps(custom_config),
+            },
+        )
+
+        with patch("quimera.profiles.get", return_value=profile), patch.object(
+            client, "run"
+        ) as mock_run:
+            mock_run.return_value = "ok"
+            result = client.call_with_run_activity(
+                "opencode-dyn-config-test",
+                "prompt",
+                run_id="agentrun:cli-config-test",
+            )
+
+        assert result == "ok"
+        called_env = mock_run.call_args.kwargs["extra_env"]
+        assert called_env["BASE_ENV"] == "1"
+        config = json.loads(called_env["OPENCODE_CONFIG_CONTENT"])
+        assert config["theme"] == "dark"
+        assert config["instructions"] == ["/tmp/custom-instructions.md"]
+        assert config["permissions"][0] == custom_config["permissions"][0]
+        assert any(
+            entry.get("action") == "external_directory"
+            for entry in config["permissions"]
+        )
+        assert "custom" in config["mcp"]["servers"]
+        assert "quimera" in config["mcp"]["servers"]
+    finally:
+        profile._connection_override = original_override
+        profile.set_mcp_socket_path(original_mcp_socket)
+
+
 def test_format_claude_spy_event_summarizes_assistant_and_result():
     """Verifica que format claude spy event summarizes assistant and result."""
     assistant = _format_claude_spy_event(

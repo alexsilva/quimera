@@ -188,7 +188,7 @@ class OpenCodeProfile(ExecutionProfile):
         """OpenCode não aceita MCP via CLI args."""
         return []
 
-    def _config_content(self, socket_path: str | None, *, system_prompt_file: str | None = None) -> str:
+    def _config_content(self, socket_path: str | None) -> str:
         """Gera a configuração efêmera do OpenCode para o Quimera.
 
         O OpenCode trata paths fora do workspace como ``external_directory``.
@@ -232,18 +232,47 @@ class OpenCodeProfile(ExecutionProfile):
                     }
                 }
             }
-        if system_prompt_file and str(system_prompt_file).strip():
-            # ``instructions`` no OpenCode é uma lista de arquivos/globs/URLs
-            # (docs v2). O system vai num arquivo temporário; só é injetado
-            # quando o canal "config" está ativo (default do OpenCode).
-            config["instructions"] = [str(system_prompt_file)]
         return json.dumps(config)
+
+    def _merged_config(self, override_raw: object) -> dict[str, Any]:
+        """Mescla a config do usuário à baseline do runtime (inválida cai na baseline)."""
+        baseline = json.loads(
+            self._config_content((self._mcp_socket_path or "").strip())
+        )
+        try:
+            override = (
+                json.loads(override_raw) if isinstance(override_raw, str) else None
+            )
+        except json.JSONDecodeError:
+            override = None
+        if not isinstance(override, dict):
+            return baseline
+        config = {**baseline, **override}
+        permissions = list(override.get("permissions") or [])
+        permissions += [p for p in baseline["permissions"] if p not in permissions]
+        config["permissions"] = permissions
+        if "mcp" in baseline:
+            user_mcp = override.get("mcp") or {}
+            servers = dict(user_mcp.get("servers") or {})
+            servers.setdefault("quimera", baseline["mcp"]["servers"]["quimera"])
+            config["mcp"] = {**user_mcp, "servers": servers}
+        return config
 
     def env_for_cli(self) -> dict:
         """Injeta permissões de runtime e, quando disponível, o MCP socket."""
         socket_path = (self._mcp_socket_path or "").strip()
-        env = {"OPENCODE_CONFIG_CONTENT": self._config_content(socket_path)}
-        if socket_path and not (os.environ.get("QUIMERA_MCP_TOOL_DEFERRAL") or "").strip():
+        connection = self.effective_connection()
+        connection_env = (
+            (connection.env or {}) if isinstance(connection, CliConnection) else {}
+        )
+        config = self._merged_config(connection_env.get("OPENCODE_CONFIG_CONTENT"))
+        env = {"OPENCODE_CONFIG_CONTENT": json.dumps(config)}
+        deferral = (
+            os.environ.get("QUIMERA_MCP_TOOL_DEFERRAL")
+            or connection_env.get("QUIMERA_MCP_TOOL_DEFERRAL")
+            or ""
+        ).strip()
+        if socket_path and not deferral:
             # O catálogo completo (67 tools, ~19k tokens) estoura o limite dos
             # modelos free do OpenCode ("Free usage limit reached"), que recusa
             # a requisição. O deferral expõe só o conjunto essencial mais
@@ -304,41 +333,13 @@ class OpenCodeProfile(ExecutionProfile):
             except Exception:
                 pass
             raise
-        socket_path = (self._mcp_socket_path or "").strip()
-        baseline_config = json.loads(self._config_content(socket_path))
-        existing_raw = env.get("OPENCODE_CONFIG_CONTENT")
-        existing_config: dict[str, Any] | None = None
-        if isinstance(existing_raw, str) and existing_raw.strip():
-            try:
-                parsed = json.loads(existing_raw)
-            except json.JSONDecodeError:
-                parsed = None
-            if isinstance(parsed, dict):
-                existing_config = parsed
-        config: dict[str, Any] = (
-            dict(existing_config) if existing_config is not None else dict(baseline_config)
-        )
-        initial_config = dict(baseline_config)
-        # Garante as chaves geradas por env_for_cli (permissions/MCP Quimera)
-        # mesmo quando o config existente veio de uma conexão customizada.
-        for key in ("permissions", "mcp"):
-            if key not in config and key in initial_config:
-                config[key] = initial_config[key]
-        baseline_mcp = initial_config.get("mcp")
-        current_mcp = config.get("mcp")
-        if isinstance(baseline_mcp, dict) and isinstance(current_mcp, dict):
-            baseline_servers = baseline_mcp.get("servers")
-            current_servers = current_mcp.get("servers")
-            if isinstance(baseline_servers, dict):
-                merged_servers = dict(current_servers or {}) if isinstance(current_servers, dict) else {}
-                if "quimera" in baseline_servers:
-                    merged_servers.setdefault("quimera", baseline_servers["quimera"])
-                config["mcp"] = {
-                    **baseline_mcp,
-                    **current_mcp,
-                    "servers": merged_servers,
-                }
-        config["instructions"] = [sys_path]
+        config = self._merged_config(env.get("OPENCODE_CONFIG_CONTENT"))
+        instructions = config.get("instructions")
+        if isinstance(instructions, str):
+            instructions = [instructions]
+        elif not isinstance(instructions, list):
+            instructions = []
+        config["instructions"] = [*instructions, sys_path]
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
         rendered_conversation = self.format_stdin_input(conversation)
         return CliPromptPlan(

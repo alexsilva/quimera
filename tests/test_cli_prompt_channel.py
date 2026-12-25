@@ -30,6 +30,9 @@ _ALL_BLOCK_NAMES = (
     "task_review",
     "execution_mode",
     "task_review_rules",
+    "bug_context",
+    "shared_state",
+    "completed_tasks",
     "persistent_context",
     "delegation_rules",
     "task_execution_rules",
@@ -281,6 +284,47 @@ def test_opencode_config_channel_preserves_permissions_mcp_and_moves_system():
     assert plan.extra_env["OUTRA"] == "x"
     assert plan.stdin_text == rendered.conversation
     _assert_partition(PromptKind.CHAT, system_text, plan.stdin_text)
+
+
+def test_opencode_config_channel_preserves_existing_config_and_appends_instructions():
+    prompt = _blocks_prompt()
+    profile = _opencode("config")
+    rendered = render_cli_prompt(prompt)
+    existing = {
+        "instructions": ["/tmp/AGENTS.md"],
+        "theme": "dark",
+        "permissions": [{"action": "read", "resource": "*", "effect": "allow"}],
+        "mcp": {
+            "servers": {
+                "custom": {"type": "remote", "url": "http://example.invalid"},
+            }
+        },
+    }
+
+    plan = profile.prepare_cli_prompt(
+        prompt,
+        cmd=list(profile.cmd),
+        prompt_as_arg=False,
+        extra_env={"OPENCODE_CONFIG_CONTENT": json.dumps(existing)},
+    )
+
+    assert plan.channel == "config"
+    config = json.loads(plan.extra_env["OPENCODE_CONFIG_CONTENT"])
+    assert config["theme"] == "dark"
+    assert config["instructions"] == [
+        "/tmp/AGENTS.md",
+        plan.cleanup_paths[0],
+    ]
+    assert config["permissions"][0] == existing["permissions"][0]
+    assert any(
+        entry.get("action") == "external_directory"
+        for entry in config["permissions"]
+    )
+    assert "custom" in config["mcp"]["servers"]
+    assert "quimera" in config["mcp"]["servers"]
+    path = Path(plan.cleanup_paths[0])
+    assert path.read_text(encoding="utf-8") == rendered.system.strip()
+    path.unlink()
 
 
 def test_opencode_default_channel_is_config_and_folded_remains_opt_out():

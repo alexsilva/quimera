@@ -551,6 +551,33 @@ def test_build_openai_messages_maps_delegation_kind_blocks():
     assert messages[-1]["content"] == "Compare com o contrato."
 
 
+def test_every_block_rendered_by_templates_has_role_mapping():
+    """Contrato: todo bloco que o modo folded renderiza tem papel definido."""
+    import re
+
+    from quimera.prompt_templates import get_prompt_template
+
+    for kind in PromptKind:
+        template = get_prompt_template(kind)
+        raw = template._load()
+        condition_keys = set(
+            re.findall(
+                r"<!--\s*(?:NOT_)?IF:([A-Za-z_][A-Za-z0-9_]*)\s*-->",
+                raw,
+            )
+        )
+        rendered = template.render_prompt(
+            kind, **{key: "sim" for key in condition_keys}
+        )
+        rendered_names = {block.name for block in rendered.blocks}
+        assert rendered_names
+        missing = rendered_names - set(ROLES_BY_KIND[kind])
+        assert not missing, (
+            f"PromptKind.{kind.name}: blocos renderizados no folded sem papel em "
+            f"ROLES_BY_KIND: {sorted(missing)}"
+        )
+
+
 # ---------------------------------------------------------------------------
 # Política de papéis compartilhada (API × CLI)
 # ---------------------------------------------------------------------------
@@ -568,6 +595,9 @@ _ALL_BLOCK_NAMES = (
     "task_review",
     "execution_mode",
     "task_review_rules",
+    "bug_context",
+    "shared_state",
+    "completed_tasks",
     "persistent_context",
     "delegation_rules",
     "task_execution_rules",
