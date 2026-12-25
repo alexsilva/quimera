@@ -8,8 +8,11 @@ import pytest
 from quimera.prompt_kinds import PromptKind
 from quimera.prompt_templates import PromptText
 from quimera.runtime.drivers.prompt_adapter import (
+    ROLES_BY_KIND,
     _build_openai_messages_from_prompt,
     _build_tool_system_prompt,
+    render_cli_prompt,
+    split_prompt_blocks,
 )
 
 
@@ -490,9 +493,6 @@ def test_build_tool_system_prompt_includes_shell_policy_rules():
 #                    `_build_openai_messages_from_prompt` não quebra o contrato.
 # ---------------------------------------------------------------------------
 
-from quimera.runtime.drivers.prompt_adapter import ROLES_BY_KIND  # noqa: E402
-
-
 def test_roles_by_kind_always_ends_with_user_block():
     """Invariante estrutural: o último bloco de cada PromptKind deve ter role 'user'.
 
@@ -549,3 +549,166 @@ def test_build_openai_messages_maps_delegation_kind_blocks():
     assert "[ACK:<DELEGATION_ID>]" in messages[2]["content"]
     assert messages[-2]["content"] == "REQUEST:\nRevise o parser"
     assert messages[-1]["content"] == "Compare com o contrato."
+
+
+# ---------------------------------------------------------------------------
+# Política de papéis compartilhada (API × CLI)
+# ---------------------------------------------------------------------------
+
+_ALL_BLOCK_NAMES = (
+    "header",
+    "recent_conversation",
+    "session_state",
+    "current_turn",
+    "debug_state",
+    "delegation",
+    "rules",
+    "task_delegation",
+    "execution_state",
+    "task_review",
+    "execution_mode",
+    "task_review_rules",
+    "persistent_context",
+    "delegation_rules",
+    "task_execution_rules",
+    "agent_metrics",  # fora de ROLES_BY_KIND: nunca deve vazar
+)
+
+
+def _all_blocks_prompt(kind: PromptKind = PromptKind.CHAT) -> PromptText:
+    """Prompt com todos os blocos conhecidos, intercalando system/user/omitidos."""
+    return PromptText(
+        "\n".join(
+            f'<{name} title="TITULO[{name}]">\nCONTEUDO[{name}]\n</{name}>'
+            for name in _ALL_BLOCK_NAMES
+        ),
+        kind,
+    )
+
+
+def _expected_names(kind: PromptKind, role: str) -> list[str]:
+    roles = ROLES_BY_KIND[kind]
+    return [name for name in _ALL_BLOCK_NAMES if roles.get(name) == role]
+
+
+@pytest.mark.parametrize("kind", list(PromptKind))
+def test_split_prompt_blocks_partitions_every_kind_without_leaks(kind):
+    """Cada PromptKind recebe exatamente os blocos system e user do mapa."""
+    prompt = _all_blocks_prompt(kind)
+    expected_system = _expected_names(kind, "system")
+    expected_conversation = _expected_names(kind, "user")
+    omitted = set(_ALL_BLOCK_NAMES) - set(expected_system) - set(expected_conversation)
+
+    split = split_prompt_blocks(prompt)
+
+    assert isinstance(split, tuple)
+    assert [block.name for block in split.system] == expected_system
+    assert [block.name for block in split.conversation] == expected_conversation
+    assert [block.title for block in split.system] == [f"TITULO[{n}]" for n in expected_system]
+    assert [block.title for block in split.conversation] == [
+        f"TITULO[{n}]" for n in expected_conversation
+    ]
+    assert not {block.name for block in split.system} & {
+        block.name for block in split.conversation
+    }
+    leaked = {
+        block.name
+        for block in (*split.system, *split.conversation)
+        if block.name in omitted
+    }
+    assert leaked == set()
+
+
+@pytest.mark.parametrize("kind", list(PromptKind))
+def test_split_prompt_blocks_honors_explicit_prompt_kind(kind):
+    """prompt_kind explícito overrideia prompt.kind sem alterar a política."""
+    prompt = _all_blocks_prompt(PromptKind.CHAT)
+
+    split = split_prompt_blocks(prompt, prompt_kind=kind)
+
+    assert [block.name for block in split.system] == _expected_names(kind, "system")
+    assert [block.name for block in split.conversation] == _expected_names(kind, "user")
+
+
+@pytest.mark.parametrize("kind", list(PromptKind))
+def test_render_cli_prompt_preserves_system_titles_and_conversation_tags(kind):
+    """CLI separa canais: system com título+conteúdo, conversa com tags e ordem."""
+    prompt = _all_blocks_prompt(kind)
+    expected_system = _expected_names(kind, "system")
+    expected_conversation = _expected_names(kind, "user")
+    omitted = set(_ALL_BLOCK_NAMES) - set(expected_system) - set(expected_conversation)
+
+    cli = render_cli_prompt(prompt, prompt_kind=kind)
+
+    system_positions = [
+        cli.system.index(f"TITULO[{name}]\n\nCONTEUDO[{name}]")
+        for name in expected_system
+    ]
+    assert system_positions == sorted(system_positions)
+    conversation_positions = [
+        cli.conversation.index(f'<{name} title="TITULO[{name}]">')
+        for name in expected_conversation
+    ]
+    assert conversation_positions == sorted(conversation_positions)
+    for name in expected_conversation:
+        assert f"CONTEUDO[{name}]" in cli.conversation
+    forbidden = set(expected_conversation) | omitted
+    assert all(f"CONTEUDO[{name}]" not in cli.system for name in forbidden)
+    assert all(f"TITULO[{name}]" not in cli.system for name in forbidden)
+    assert all(f"CONTEUDO[{name}]" not in cli.conversation for name in expected_system)
+    assert all(f"TITULO[{name}]" not in cli.conversation for name in set(expected_system) | omitted)
+
+
+@pytest.mark.parametrize("kind", list(PromptKind))
+def test_cli_and_openai_share_the_same_role_policy(kind):
+    """A política de ROLES_BY_KIND produz o mesmo particionamento em API e CLI."""
+    prompt = _all_blocks_prompt(kind)
+    expected_system = _expected_names(kind, "system")
+    expected_conversation = _expected_names(kind, "user")
+
+    messages = _build_openai_messages_from_prompt(prompt, prompt_kind=kind)
+    cli = render_cli_prompt(prompt, prompt_kind=kind)
+
+    assert [m["content"] for m in messages if m["role"] == "system"] == [
+        f"TITULO[{name}]\n\nCONTEUDO[{name}]" for name in expected_system
+    ]
+    assert [m["content"] for m in messages if m["role"] == "user"] == [
+        f"CONTEUDO[{name}]" for name in expected_conversation
+    ]
+    assert cli.system == "\n\n".join(
+        f"TITULO[{name}]\n\nCONTEUDO[{name}]" for name in expected_system
+    )
+
+
+@pytest.mark.parametrize("kind", list(PromptKind))
+def test_split_and_render_fallback_for_plain_str(kind):
+    """str simples é classificada integralmente como conversa."""
+    split = split_prompt_blocks("texto livre sem blocos", prompt_kind=kind)
+    cli = render_cli_prompt("texto livre sem blocos", prompt_kind=kind)
+
+    assert split.system == ()
+    assert len(split.conversation) == 1
+    assert split.conversation[0].content == "texto livre sem blocos"
+    assert cli.system == ""
+    assert cli.conversation == "texto livre sem blocos"
+
+
+@pytest.mark.parametrize("kind", list(PromptKind))
+def test_split_and_render_fallback_for_prompt_text_without_blocks(kind):
+    """PromptText sem blocos é classificada integralmente como conversa."""
+    prompt = PromptText("texto sem blocos estruturados", kind, strict=False)
+    assert prompt.blocks == ()
+
+    split = split_prompt_blocks(prompt)
+    cli = render_cli_prompt(prompt)
+
+    assert split.system == ()
+    assert len(split.conversation) == 1
+    assert split.conversation[0].content == "texto sem blocos estruturados"
+    assert cli.system == ""
+    assert cli.conversation == "texto sem blocos estruturados"
+
+
+def test_split_and_render_blank_prompt_are_empty():
+    assert split_prompt_blocks("   \n\t ") == ((), ())
+    assert render_cli_prompt("   \n\t ") == ("", "")

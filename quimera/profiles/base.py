@@ -7,11 +7,12 @@ import shlex
 import sys
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Callable, FrozenSet, List, Optional, Tuple, Union
+from typing import Callable, FrozenSet, List, NamedTuple, Optional, Tuple, Union
 
 from ..paths import CANDIDATE_DIRS, find_base_writable
 from ..config_store import read_json_object, update_json_object, write_json_object
 from quimera.agent_events import SpyEvent
+from quimera.prompt_templates import PromptText
 
 
 SpyFormatterOutput = List[SpyEvent]
@@ -295,6 +296,51 @@ def remove_connection(agent_name: str, registry=None) -> bool:
     return True
 
 
+class CliPromptPlan(NamedTuple):
+    """Plano de entrega de prompt para execução CLI.
+
+    ``channel`` identifica como o system foi entregue:
+    - ``folded``: system+conversa no mesmo payload (comportamento legado)
+    - ``flag``: system em flag/arquivo do CLI; conversa no stdin/arg
+    - ``config``: system em config/env do CLI; conversa no stdin/arg
+    """
+
+    stdin_text: str | PromptText
+    prompt_arg: str | PromptText
+    cmd: list[str]
+    extra_env: dict[str, str]
+    channel: str = "folded"
+    # Quando True, o warm pool não deve reutilizar processo para esta chamada
+    # (system muda por turno e alguns CLIs só leem config no boot).
+    disable_warm_pool: bool = False
+    # Arquivos temporários criados pelo plano; o cliente remove após o run.
+    cleanup_paths: tuple[str, ...] = ()
+
+    @property
+    def cmd_final(self) -> list[str]:
+        """Alias do comando efetivo após o plano (compatibilidade de contrato)."""
+        return self.cmd
+
+
+_ALLOWED_SYSTEM_CHANNELS = frozenset({"native_roles", "flag", "config", "folded"})
+_SYSTEM_CHANNEL_ENV = "QUIMERA_CLI_SYSTEM_CHANNEL"
+
+
+def _normalize_system_prompt_channel(value: object) -> str:
+    """Normaliza o canal declarado; valor ausente/inválido cai em ``folded``."""
+    channel = str(value or "folded").strip().lower()
+    if channel in _ALLOWED_SYSTEM_CHANNELS:
+        return channel
+    logging.getLogger(__name__).warning(
+        "cli_prompt_channel=folded motivo=canal_invalido declarado=%r", value
+    )
+    return "folded"
+
+
+def _env_system_channel_forces_folded() -> bool:
+    return str(os.environ.get(_SYSTEM_CHANNEL_ENV, "") or "").strip().lower() == "off"
+
+
 @dataclass
 class ExecutionProfile:
     """Implementa `ExecutionProfile`."""
@@ -329,6 +375,9 @@ class ExecutionProfile:
     spy_stdout_formatter: Optional[Callable[[str], SpyFormatterOutput]] = None
     stderr_noise: FrozenSet[str] = field(default_factory=frozenset)
     stderr_noise_patterns: Tuple[str, ...] = field(default_factory=tuple)
+    # Canal de entrega do system prompt em CLIs. Só usar quando explícito.
+    # Valores: native_roles|flag|config|folded. Default folded (legado).
+    system_prompt_channel: str = "folded"
     dynamic: bool = False
     # Connection override (carregado automaticamente do base_dir)
     _connection_override: Optional[Connection] = field(default=None, repr=False)
@@ -489,6 +538,52 @@ class ExecutionProfile:
         """Transforma o prompt antes de enviá-lo ao stdin do CLI."""
         return prompt
 
+    def declared_system_prompt_channel(self) -> str:
+        """Canal de system prompt declarado explicitamente pelo profile/config.
+
+        Default ``folded``: mantém o comportamento legado byte a byte para o
+        conteúdo renderizado. Perfis podem sobrescrever para expor
+        ``native_roles|flag|config|folded``.
+        """
+        return str(getattr(self, "system_prompt_channel", "folded") or "folded")
+
+    def resolve_system_prompt_channel(self) -> str:
+        """Resolve o canal efetivo considerando override explícito e flag de rollback."""
+        channel = _normalize_system_prompt_channel(self.declared_system_prompt_channel())
+        if _env_system_channel_forces_folded():
+            return "folded"
+        return channel
+
+    def prepare_cli_prompt(
+        self,
+        prompt,
+        *,
+        cmd: list[str],
+        prompt_as_arg: bool,
+        extra_env: Optional[dict[str, str]] = None,
+    ) -> CliPromptPlan:
+        """Planeja como o prompt será entregue ao CLI.
+
+        O default reproduz exatamente o comportamento legado: o prompt inteiro
+        (``str(prompt)``) é entregue no mesmo canal de conversa, e
+        ``format_stdin_input`` continua sendo aplicado somente a esse conteúdo.
+
+        Perfis que suportam canal dedicado devem sobrescrever este método e
+        mover apenas os blocos de system para flag/config, mantendo a conversa
+        no protocolo atual (incluindo envelopes JSON como o do Claude).
+        """
+        env = dict(extra_env or {})
+        rendered = self.format_stdin_input(prompt)
+        # cmd é retornado sem alteração; o cliente o passa já resolvido.
+        return CliPromptPlan(
+            stdin_text=rendered,
+            prompt_arg=rendered,
+            cmd=list(cmd),
+            extra_env=env,
+            channel="folded",
+            disable_warm_pool=False,
+        )
+
     def should_use_warm_pool(self, cmd: list[str]) -> bool:
         """Decide se uma execução CLI pode reutilizar processo pré-aquecido.
 
@@ -620,6 +715,7 @@ _SAFE_CONNECTION_PROFILE_METADATA_KEYS = frozenset({
     "supports_task_execution",
     "supports_tools",
     "supports_warm_pool",
+    "system_prompt_channel",
     "tool_use_reliability",
 })
 
@@ -685,6 +781,10 @@ def _inherit_execution_profile_config(profile_data: dict, execution_profile: "Ex
         "supports_long_context": execution_profile.supports_long_context,
         "supports_task_execution": execution_profile.supports_task_execution,
         "supports_warm_pool": execution_profile.supports_warm_pool,
+        "system_prompt_channel": profile_data.get(
+            "system_prompt_channel",
+            getattr(execution_profile, "system_prompt_channel", "folded"),
+        ),
         "base_tier": execution_profile.base_tier,
         "driver": execution_profile.driver,
         "model": execution_profile.model,

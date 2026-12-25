@@ -182,7 +182,7 @@ class OpenCodeProfile(ExecutionProfile):
         """OpenCode não aceita MCP via CLI args."""
         return []
 
-    def _config_content(self, socket_path: str | None) -> str:
+    def _config_content(self, socket_path: str | None, *, system_prompt_file: str | None = None) -> str:
         """Gera a configuração efêmera do OpenCode para o Quimera.
 
         O OpenCode trata paths fora do workspace como ``external_directory``.
@@ -226,6 +226,12 @@ class OpenCodeProfile(ExecutionProfile):
                     }
                 }
             }
+        if system_prompt_file and str(system_prompt_file).strip():
+            # ``instructions`` no OpenCode é uma lista de arquivos/globs/URLs
+            # (docs v2). O system vai num arquivo temporário; só é injetado
+            # quando o canal "config" é explicitamente solicitado (default
+            # permanece folded).
+            config["instructions"] = [str(system_prompt_file)]
         return json.dumps(config)
 
     def env_for_cli(self) -> dict:
@@ -240,6 +246,106 @@ class OpenCodeProfile(ExecutionProfile):
             # usuário (off) continua prevalecendo.
             env["QUIMERA_MCP_TOOL_DEFERRAL"] = "on"
         return env
+
+    def prepare_cli_prompt(self, prompt, *, cmd: list[str], prompt_as_arg: bool, extra_env=None):
+        from quimera.profiles.base import CliPromptPlan
+        from quimera.runtime.drivers.prompt_adapter import render_cli_prompt
+
+        env = dict(extra_env or {})
+        effective_cmd = list(cmd)
+        channel = self.resolve_system_prompt_channel()
+        if prompt_as_arg or channel not in {"config"}:
+            rendered = self.format_stdin_input(prompt)
+            return CliPromptPlan(
+                stdin_text=rendered,
+                prompt_arg=rendered,
+                cmd=effective_cmd,
+                extra_env=env,
+                channel="folded",
+                disable_warm_pool=False,
+            )
+
+        split = render_cli_prompt(prompt)
+        system_text = (split.system or "").strip()
+        conversation = split.conversation
+        if not system_text:
+            rendered = self.format_stdin_input(conversation)
+            return CliPromptPlan(
+                stdin_text=rendered,
+                prompt_arg=rendered,
+                cmd=effective_cmd,
+                extra_env=env,
+                channel="folded",
+                disable_warm_pool=False,
+            )
+
+        # Regera config preservando permissions/MCP e adicionando instructions
+        # apontando para um arquivo temporário com o system do turno.
+        import tempfile
+
+        tmp_dir = TMP_BASE_DIR / "opencode-system-prompts"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        fd, sys_path = tempfile.mkstemp(prefix="system-", suffix=".md", dir=str(tmp_dir))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(system_text)
+        except Exception:
+            try:
+                os.close(fd)
+            except Exception:
+                pass
+            try:
+                os.unlink(sys_path)
+            except Exception:
+                pass
+            raise
+        socket_path = (self._mcp_socket_path or "").strip()
+        baseline_config = json.loads(self._config_content(socket_path))
+        existing_raw = env.get("OPENCODE_CONFIG_CONTENT")
+        existing_config: dict[str, Any] | None = None
+        if isinstance(existing_raw, str) and existing_raw.strip():
+            try:
+                parsed = json.loads(existing_raw)
+            except json.JSONDecodeError:
+                parsed = None
+            if isinstance(parsed, dict):
+                existing_config = parsed
+        config: dict[str, Any] = (
+            dict(existing_config) if existing_config is not None else dict(baseline_config)
+        )
+        initial_config = dict(baseline_config)
+        # Garante as chaves geradas por env_for_cli (permissions/MCP Quimera)
+        # mesmo quando o config existente veio de uma conexão customizada.
+        for key in ("permissions", "mcp"):
+            if key not in config and key in initial_config:
+                config[key] = initial_config[key]
+        baseline_mcp = initial_config.get("mcp")
+        current_mcp = config.get("mcp")
+        if isinstance(baseline_mcp, dict) and isinstance(current_mcp, dict):
+            baseline_servers = baseline_mcp.get("servers")
+            current_servers = current_mcp.get("servers")
+            if isinstance(baseline_servers, dict):
+                merged_servers = dict(current_servers or {}) if isinstance(current_servers, dict) else {}
+                if "quimera" in baseline_servers:
+                    merged_servers.setdefault("quimera", baseline_servers["quimera"])
+                config["mcp"] = {
+                    **baseline_mcp,
+                    **current_mcp,
+                    "servers": merged_servers,
+                }
+        config["instructions"] = [sys_path]
+        env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
+        rendered_conversation = self.format_stdin_input(conversation)
+        return CliPromptPlan(
+            stdin_text=rendered_conversation,
+            prompt_arg=str(conversation),
+            cmd=effective_cmd,
+            extra_env=env,
+            channel="config",
+            # System muda por turno; OpenCode lê config no boot.
+            disable_warm_pool=True,
+            cleanup_paths=(sys_path,),
+        )
 
     def effective_cmd(self) -> list[str]:
         """Comando efetivo compatível com OpenCode v2.

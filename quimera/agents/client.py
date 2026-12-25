@@ -26,6 +26,7 @@ from quimera.domain.agent_run_scope import (
 from quimera.domain.task_states import Visibility
 from quimera.profiles.base import (
     CliConnection,
+    CliPromptPlan,
     OpenAIConnection,
     mcp_proxy_pythonpath,
     mcp_proxy_runtime_ro_paths,
@@ -1588,7 +1589,7 @@ class AgentClient:
     @staticmethod
     def _resolve_profile_connection(profile):
         """Resolve a conexão efetiva com fallback para objetos profile simplificados."""
-        resolver = getattr(profile, "effective_connection", None)
+        resolver = AgentClient._profile_callable(profile, "effective_connection")
         if callable(resolver):
             connection = resolver()
             if isinstance(connection, (OpenAIConnection, CliConnection)):
@@ -1612,16 +1613,18 @@ class AgentClient:
     def _resolve_profile_cli_attrs(profile, connection) -> tuple[list[str], bool, str | None]:
         """Resolve atributos CLI com fallback para profiles simplificados em testes."""
         if isinstance(connection, CliConnection):
-            cmd_resolver = getattr(profile, "effective_cmd", None)
+            cmd_resolver = AgentClient._profile_callable(profile, "effective_cmd")
             cmd = cmd_resolver() if callable(cmd_resolver) else list(connection.cmd)
             output_format = connection.output_format
             if output_format is None:
-                output_resolver = getattr(profile, "effective_output_format", None)
+                output_resolver = AgentClient._profile_callable(
+                    profile, "effective_output_format"
+                )
                 output_format = output_resolver() if callable(output_resolver) else getattr(profile, "output_format", None)
             return cmd, connection.prompt_as_arg, output_format
-        cmd_resolver = getattr(profile, "effective_cmd", None)
-        prompt_resolver = getattr(profile, "effective_prompt_as_arg", None)
-        output_resolver = getattr(profile, "effective_output_format", None)
+        cmd_resolver = AgentClient._profile_callable(profile, "effective_cmd")
+        prompt_resolver = AgentClient._profile_callable(profile, "effective_prompt_as_arg")
+        output_resolver = AgentClient._profile_callable(profile, "effective_output_format")
         if callable(cmd_resolver) and callable(prompt_resolver) and callable(output_resolver):
             return cmd_resolver(), prompt_resolver(), output_resolver()
         return (
@@ -1641,6 +1644,125 @@ class AgentClient:
         if callable(profile_hook):
             return bool(profile_hook(profile, cmd))
         return bool(getattr(profile, "supports_warm_pool", True))
+
+    @staticmethod
+    def _folded_prompt_plan(
+        profile,
+        prompt,
+        *,
+        cmd: list[str],
+        extra_env: dict[str, str],
+        cleanup_paths: tuple[str, ...] = (),
+    ):
+        """Plano legado: prompt inteiro em um único canal, formatado como antes."""
+        format_stdin_input = AgentClient._profile_callable(profile, "format_stdin_input")
+        rendered = format_stdin_input(prompt) if callable(format_stdin_input) else prompt
+        return CliPromptPlan(
+            stdin_text=rendered,
+            prompt_arg=rendered,
+            cmd=list(cmd),
+            extra_env=dict(extra_env),
+            channel="folded",
+            disable_warm_pool=False,
+            cleanup_paths=cleanup_paths,
+        )
+
+    @staticmethod
+    def _cleanup_prompt_files(plan) -> None:
+        """Remove arquivos temporários do plano, sem mascarar o erro do run."""
+        for path in tuple(getattr(plan, "cleanup_paths", ()) or ()):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    @staticmethod
+    def _prepare_cli_prompt_plan(
+        profile,
+        prompt,
+        *,
+        cmd: list[str],
+        prompt_as_arg: bool,
+        extra_env: dict[str, str],
+    ):
+        """Resolve o plano de entrega do prompt com fallback legado.
+
+        Perfis simplificados (mocks/test doubles) que não implementam
+        ``prepare_cli_prompt`` caem no comportamento antigo: ``str(prompt)``
+        (ou ``format_stdin_input``) em um único canal folded.
+        """
+        prepare = AgentClient._profile_callable(profile, "prepare_cli_prompt")
+        if callable(prepare):
+            try:
+                plan = prepare(
+                    prompt,
+                    cmd=list(cmd),
+                    prompt_as_arg=prompt_as_arg,
+                    extra_env=dict(extra_env),
+                )
+            except Exception:
+                _logger.exception(
+                    "prepare_cli_prompt falhou; usando folded para profile=%s",
+                    getattr(profile, "name", "?"),
+                )
+                plan = None
+            if plan is not None:
+                raw_channel = getattr(plan, "channel", "folded")
+                channel = (
+                    raw_channel.strip().lower()
+                    if isinstance(raw_channel, str)
+                    else "folded"
+                )
+                cleanup = getattr(plan, "cleanup_paths", ()) or ()
+                if isinstance(cleanup, (list, tuple)):
+                    cleanup_paths = tuple(
+                        str(path)
+                        for path in cleanup
+                        if isinstance(path, (str, os.PathLike))
+                    )
+                else:
+                    cleanup_paths = ()
+                plan_cmd = getattr(plan, "cmd", None)
+                plan_env = getattr(plan, "extra_env", None)
+                stdin_text = getattr(plan, "stdin_text", None)
+                prompt_arg = getattr(plan, "prompt_arg", None)
+                disable_warm = bool(getattr(plan, "disable_warm_pool", False))
+                # Só aceita canais implementados no cliente CLI e payloads
+                # reais; qualquer plano suspeito cai no folded sem perda.
+                valid_plan = (
+                    channel in {"folded", "flag", "config"}
+                    and isinstance(stdin_text, (str, PromptText))
+                    and isinstance(prompt_arg, (str, PromptText))
+                    and isinstance(plan_cmd, (list, tuple))
+                    and isinstance(plan_env, dict)
+                )
+                if valid_plan and prompt_as_arg and channel != "folded":
+                    # Regra absoluta: com prompt_as_arg, o plano final é folded.
+                    valid_plan = False
+                if valid_plan:
+                    assert isinstance(stdin_text, (str, PromptText))
+                    assert isinstance(prompt_arg, (str, PromptText))
+                    assert isinstance(plan_cmd, (list, tuple))
+                    assert isinstance(plan_env, dict)
+                    return CliPromptPlan(
+                        stdin_text=stdin_text,
+                        prompt_arg=prompt_arg,
+                        cmd=list(plan_cmd),
+                        extra_env=dict(plan_env),
+                        channel=channel,
+                        disable_warm_pool=disable_warm or channel != "folded",
+                        cleanup_paths=cleanup_paths,
+                    )
+                for path in cleanup_paths:
+                    try:
+                        os.unlink(path)
+                    except OSError:
+                        pass
+
+        # Fallback legado: comportamento idêntico ao anterior.
+        return AgentClient._folded_prompt_plan(
+            profile, prompt, cmd=cmd, extra_env=extra_env
+        )
 
     @staticmethod
     def _profile_callable(profile, name: str):
@@ -1833,7 +1955,7 @@ class AgentClient:
         self._spy_output_presenter.set_turn_runtime("cli")
         cmd, prompt_as_arg, output_format = self._resolve_profile_cli_attrs(profile, connection)
         extra_env = dict(connection.env or {}) if isinstance(connection, CliConnection) else {}
-        env_hook = getattr(profile, "env_for_cli", None)
+        env_hook = self._profile_callable(profile, "env_for_cli")
         if callable(env_hook):
             extra_env.update(env_hook())
         socket_descriptor = getattr(type(profile), "mcp_socket_path", None)
@@ -1872,6 +1994,27 @@ class AgentClient:
                 approval_scope = get_approval_scope()
                 if approval_scope:
                     extra_env["QUIMERA_MCP_APPROVAL_SCOPE"] = approval_scope
+
+        # Planeja entrega do prompt (Fase 2): separa system/conversa quando o
+        # perfil declara canal dedicado. O default preserva o comportamento
+        # legado (folded = str(prompt) inteiro via format_stdin_input).
+        prompt_plan = self._prepare_cli_prompt_plan(
+            profile,
+            prompt,
+            cmd=cmd,
+            prompt_as_arg=prompt_as_arg,
+            extra_env=extra_env,
+        )
+        cmd = prompt_plan.cmd
+        extra_env = dict(prompt_plan.extra_env)
+        # Telemetria sem conteúdo do prompt.
+        _logger.info(
+            "cli_prompt_channel=%s agent=%s prompt_as_arg=%s",
+            prompt_plan.channel,
+            agent,
+            prompt_as_arg,
+        )
+
         env_override = extra_env or None
         cwd = connection.cwd if isinstance(connection, CliConnection) else None
         run_kwargs = {
@@ -1892,42 +2035,51 @@ class AgentClient:
             run_kwargs["extra_env"] = env_override
         if cwd is not None:
             run_kwargs["cwd"] = cwd
-        if prompt_as_arg:
-            raw = self.run([*cmd, prompt], input_text=None, **run_kwargs)
-        else:
-            _extra_env = run_kwargs.get("extra_env")
-            try:
-                _effective_cmd, _effective_cwd = self._build_effective_cmd(
-                    cmd,
-                    agent,
-                    run_kwargs.get("cwd"),
-                    die_with_parent=False,
+        try:
+            if prompt_as_arg:
+                # System NUNCA vai no argumento do usuário; o plano finaliza folded.
+                raw = self.run([*cmd, prompt_plan.prompt_arg], input_text=None, **run_kwargs)
+            else:
+                _extra_env = run_kwargs.get("extra_env")
+                try:
+                    _effective_cmd, _effective_cwd = self._build_effective_cmd(
+                        cmd,
+                        agent,
+                        run_kwargs.get("cwd"),
+                        die_with_parent=False,
+                    )
+                except SandboxError:
+                    # Sem warm pool; o self.run abaixo reporta o erro fail-closed.
+                    _effective_cmd, _effective_cwd = None, None
+                _plan_disables_warm_pool = bool(prompt_plan.disable_warm_pool)
+                _use_warm_pool = (
+                    not _plan_disables_warm_pool
+                    and not prompt_plan.cleanup_paths
+                    and _effective_cmd is not None
+                    and self._should_use_warm_pool(
+                        profile,
+                        cmd,
+                        has_mcp_context=has_mcp_context,
+                    )
                 )
-            except SandboxError:
-                # Sem warm pool; o self.run abaixo reporta o erro fail-closed.
-                _effective_cmd, _effective_cwd = None, None
-            _use_warm_pool = _effective_cmd is not None and self._should_use_warm_pool(
-                profile,
-                cmd,
-                has_mcp_context=has_mcp_context,
-            )
-            _slot = self._warm_pool.take(_effective_cmd, _effective_cwd, _extra_env) if _use_warm_pool else None
-            if not _use_warm_pool and not has_mcp_context and _effective_cmd is not None:
-                # Se houver um slot antigo para esse comando, descarta para evitar
-                # processos ociosos extras no gerenciador.
-                _stale_slot = self._warm_pool.take(_effective_cmd, _effective_cwd, _extra_env)
-                if _stale_slot is not None:
-                    _stale_slot.discard()
-            format_stdin_input = self._profile_callable(profile, "format_stdin_input")
-            stdin_input = format_stdin_input(prompt) if callable(format_stdin_input) else prompt
-            raw = self.run(cmd, input_text=stdin_input, _primed_proc=_slot.proc if _slot else None, **run_kwargs)
-            if _use_warm_pool:
-                self._warm_pool.schedule_warm(
-                    _effective_cmd,
-                    self._build_run_env(_extra_env),
-                    _effective_cwd,
-                    _extra_env,
-                )
+                _slot = self._warm_pool.take(_effective_cmd, _effective_cwd, _extra_env) if _use_warm_pool else None
+                if not _use_warm_pool and not has_mcp_context and _effective_cmd is not None:
+                    # Se houver um slot antigo para esse comando, descarta para evitar
+                    # processos ociosos extras no gerenciador.
+                    _stale_slot = self._warm_pool.take(_effective_cmd, _effective_cwd, _extra_env)
+                    if _stale_slot is not None:
+                        _stale_slot.discard()
+                stdin_input = prompt_plan.stdin_text
+                raw = self.run(cmd, input_text=stdin_input, _primed_proc=_slot.proc if _slot else None, **run_kwargs)
+                if _use_warm_pool:
+                    self._warm_pool.schedule_warm(
+                        _effective_cmd,
+                        self._build_run_env(_extra_env),
+                        _effective_cwd,
+                        _extra_env,
+                    )
+        finally:
+            self._cleanup_prompt_files(prompt_plan)
         fmt = output_format
         if fmt == "stream-json" and raw is not None:
             return parse_stream_json(raw, agent, self.tool_event_callback)

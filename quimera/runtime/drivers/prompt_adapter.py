@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
 from ...clipboard_support import ClipboardManager
 from ...prompt_kinds import PromptKind, coerce_prompt_kind
-from ...prompt_templates import PromptText
+from ...prompt_templates import PromptBlock, PromptText
 
 TOOL_SYSTEM_PROMPT = (
     "Use as ferramentas disponíveis quando precisar inspecionar ou modificar arquivos. "
@@ -65,6 +66,20 @@ ROLES_BY_KIND = {
         "task_review": "user",
     },
 }
+
+
+class SplitPromptBlocks(NamedTuple):
+    """Blocos de um prompt particionados pelos papéis de ``ROLES_BY_KIND``."""
+
+    system: tuple[PromptBlock, ...]
+    conversation: tuple[PromptBlock, ...]
+
+
+class CliPromptText(NamedTuple):
+    """Texto separado em canal system e conversa para execução via CLI."""
+
+    system: str
+    conversation: str
 
 
 def _message(role: str, content: str | list[dict], title: str = "") -> dict:
@@ -179,6 +194,92 @@ def _split_recent_conversation(
     return messages
 
 
+def _classify_prompt_blocks(
+    prompt: PromptText | str,
+    prompt_kind: PromptKind | str | None = None,
+) -> tuple[tuple[str, PromptBlock], ...]:
+    """Classifica blocos em ``(role, block)`` na ordem do template.
+
+    ``ROLES_BY_KIND`` é a única fonte de verdade: blocos ausentes no mapa do
+    ``PromptKind`` efetivo são omitidos intencionalmente. Para ``str`` ou
+    ``PromptText`` sem blocos, todo o texto vira conversa (role ``user``).
+    """
+    if not str(prompt or "").strip():
+        return ()
+    kind = coerce_prompt_kind(
+        prompt_kind if prompt_kind is not None else getattr(prompt, "kind", None)
+    )
+    roles = ROLES_BY_KIND.get(kind)
+    if roles is None:
+        raise ValueError(f"PromptKind sem mapeamento de roles no adapter: {kind.value}")
+    if not hasattr(prompt, "blocks") or not hasattr(prompt, "kind"):
+        return (("user", PromptBlock("", "", "", str(prompt), 0, 0)),)
+    blocks = tuple(prompt.blocks)
+    if not blocks:
+        return (("user", PromptBlock("", "", "", str(prompt), 0, 0)),)
+    return tuple(
+        (role, block)
+        for block in blocks
+        if (role := roles.get(block.name)) is not None
+    )
+
+
+def split_prompt_blocks(
+    prompt: PromptText | str,
+    prompt_kind: PromptKind | str | None = None,
+) -> SplitPromptBlocks:
+    """Separa os blocos do prompt em ``system`` e ``conversation``.
+
+    Preserva a ordem relativa dos blocos e o ``title`` de cada um. Blocos
+    fora do mapa de papéis são omitidos; cada bloco pertence a exatamente um
+    dos dois lados.
+    """
+    classified = _classify_prompt_blocks(prompt, prompt_kind)
+    return SplitPromptBlocks(
+        system=tuple(block for role, block in classified if role == "system"),
+        conversation=tuple(block for role, block in classified if role == "user"),
+    )
+
+
+def render_cli_prompt(
+    prompt: PromptText | str,
+    prompt_kind: PromptKind | str | None = None,
+) -> CliPromptText:
+    """Renderiza o prompt em dois canais de texto para CLIs.
+
+    O canal ``system`` concatena título + conteúdo dos blocos de governança na
+    ordem original. O canal ``conversation`` preserva os blocos de conversa com
+    suas tags e ordem atuais. Os dois canais são disjuntos por construção.
+    """
+    split = split_prompt_blocks(prompt, prompt_kind)
+    system_parts: list[str] = []
+    for block in split.system:
+        title = str(block.title or "").strip()
+        body = str(block.content or "").strip()
+        part = f"{title}\n\n{body}" if title and body else (title or body)
+        if part:
+            system_parts.append(part)
+
+    source = str(prompt)
+    conversation_parts: list[str] = []
+    for block in split.conversation:
+        if block.opening and 0 <= block.start < block.end <= len(source):
+            chunk = source[block.start:block.end]
+        elif block.title:
+            title = str(block.title or "").strip()
+            body = str(block.content or "").strip()
+            chunk = f"{title}\n\n{body}" if title and body else (title or body)
+        else:
+            chunk = str(block.content or "")
+        if chunk.strip():
+            conversation_parts.append(chunk)
+
+    return CliPromptText(
+        system="\n\n".join(system_parts),
+        conversation="\n".join(conversation_parts),
+    )
+
+
 def _build_openai_messages_from_prompt(
     prompt: PromptText,
     prompt_kind: PromptKind | str | None = None,
@@ -195,10 +296,7 @@ def _build_openai_messages_from_prompt(
     if not blocks:
         return [{"role": "user", "content": str(prompt)}]
 
-    kind = coerce_prompt_kind(prompt_kind if prompt_kind is not None else prompt.kind)
-    roles = ROLES_BY_KIND.get(kind)
-    if roles is None:
-        raise ValueError(f"PromptKind sem mapeamento de roles no adapter: {kind.value}")
+    classified = _classify_prompt_blocks(prompt, prompt_kind)
     messages: list[dict] = []
     human_roles = _human_role_names(blocks) if split_recent_conversation else set()
     self_names = _self_role_names(blocks) if split_recent_conversation else set()
@@ -206,10 +304,7 @@ def _build_openai_messages_from_prompt(
         _declared_agent_names(blocks) if split_recent_conversation else set()
     )
 
-    for block in blocks:
-        role = roles.get(block.name)
-        if not role:
-            continue
+    for role, block in classified:
         if split_recent_conversation and block.name == "recent_conversation":
             messages.extend(
                 _split_recent_conversation(

@@ -302,6 +302,75 @@ class CodexProfile(ExecutionProfile):
             cmd.append("-")
         return self._with_mcp_server_args(cmd)
 
+    def prepare_cli_prompt(self, prompt, *, cmd: list[str], prompt_as_arg: bool, extra_env=None):
+        from quimera.profiles.base import CliPromptPlan
+        from quimera.runtime.drivers.prompt_adapter import render_cli_prompt
+
+        env = dict(extra_env or {})
+        effective_cmd = list(cmd)
+        channel = self.resolve_system_prompt_channel()
+        if prompt_as_arg or channel not in {"config"}:
+            rendered = self.format_stdin_input(prompt)
+            return CliPromptPlan(
+                stdin_text=rendered,
+                prompt_arg=rendered,
+                cmd=effective_cmd,
+                extra_env=env,
+                channel="folded",
+                disable_warm_pool=False,
+            )
+
+        split = render_cli_prompt(prompt)
+        system_text = (split.system or "").strip()
+        conversation = split.conversation
+        if not system_text:
+            rendered = self.format_stdin_input(conversation)
+            return CliPromptPlan(
+                stdin_text=rendered,
+                prompt_arg=rendered,
+                cmd=effective_cmd,
+                extra_env=env,
+                channel="folded",
+                disable_warm_pool=False,
+            )
+
+        # Não duplicar se já houver override explícito de developer_instructions.
+        if any("developer_instructions" in str(part) for part in effective_cmd):
+            rendered = self.format_stdin_input(prompt)
+            return CliPromptPlan(
+                stdin_text=rendered,
+                prompt_arg=rendered,
+                cmd=effective_cmd,
+                extra_env=env,
+                channel="folded",
+                disable_warm_pool=False,
+            )
+
+        # Injeta system via config override (-c). Chave usada: developer_instructions.
+        # O binário codex-cli 0.163.0 reconhece developer_instructions no
+        # ConfigToml e -c aceita valor TOML; o default do perfil permanece
+        # folded até validação ponta a ponta. O handler existe para uso
+        # explícito (system_prompt_channel=config) e é testável.
+        system_toml = json.dumps(system_text, ensure_ascii=False)
+        config_args = ["-c", f"developer_instructions={system_toml}"]
+
+        # Preserva '-' final (stdin) quando prompt_as_arg=False.
+        if effective_cmd and effective_cmd[-1] == "-":
+            effective_cmd = [*effective_cmd[:-1], *config_args, "-"]
+        else:
+            effective_cmd = [*effective_cmd, *config_args]
+
+        rendered_conversation = self.format_stdin_input(conversation)
+        return CliPromptPlan(
+            stdin_text=rendered_conversation,
+            prompt_arg=str(conversation),
+            cmd=effective_cmd,
+            extra_env=env,
+            channel="config",
+            # System muda por turno; manter processo aquecido poderia reusar estado.
+            disable_warm_pool=True,
+        )
+
 
 
 register(CodexProfile(

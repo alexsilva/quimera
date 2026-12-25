@@ -133,6 +133,9 @@ class ClaudeProfile(ExecutionProfile):
             if isinstance(connection, CliConnection)
             else self.cmd
         )
+        return self._format_stdin_input_for_cmd(prompt, cmd)
+
+    def _format_stdin_input_for_cmd(self, prompt, cmd: list[str]) -> str:
         input_format = "text"
         for index, arg in enumerate(cmd):
             if arg == "--":
@@ -149,6 +152,99 @@ class ClaudeProfile(ExecutionProfile):
             "message": {"role": "user", "content": str(prompt)},
         }
         return json.dumps(event, ensure_ascii=False) + "\n"
+
+    def _has_system_prompt_flag(self, cmd: list[str]) -> bool:
+        for arg in cmd:
+            if arg in {"--append-system-prompt", "--system-prompt"}:
+                return True
+            if arg.startswith("--append-system-prompt=") or arg.startswith("--system-prompt="):
+                return True
+            if arg.startswith("--append-system-prompt-file") or arg.startswith("--system-prompt-file"):
+                return True
+        return False
+
+    def prepare_cli_prompt(self, prompt, *, cmd: list[str], prompt_as_arg: bool, extra_env=None):
+        from quimera.profiles.base import CliPromptPlan
+        from quimera.runtime.drivers.prompt_adapter import render_cli_prompt
+
+        env = dict(extra_env or {})
+        effective_cmd = list(cmd)
+        channel = self.resolve_system_prompt_channel()
+        # prompt_as_arg não é o caso do Claude (False), mas regra geral: sem o
+        # canal flag aplicável => folded; system nunca no arg do usuário.
+        if prompt_as_arg or channel != "flag":
+            rendered = self.format_stdin_input(prompt)
+            return CliPromptPlan(
+                stdin_text=rendered,
+                prompt_arg=rendered,
+                cmd=effective_cmd,
+                extra_env=env,
+                channel="folded",
+                disable_warm_pool=False,
+            )
+
+        split = render_cli_prompt(prompt)
+        system_text = (split.system or "").strip()
+        conversation = split.conversation
+        if not system_text:
+            # Nada para mover: preserva comportamento normal.
+            rendered = self.format_stdin_input(conversation)
+            return CliPromptPlan(
+                stdin_text=rendered,
+                prompt_arg=rendered,
+                cmd=effective_cmd,
+                extra_env=env,
+                channel="folded",
+                disable_warm_pool=False,
+            )
+
+        # Evita duplicar flag se já existir na conexão/cmd.
+        if self._has_system_prompt_flag(effective_cmd):
+            rendered = self.format_stdin_input(prompt)
+            return CliPromptPlan(
+                stdin_text=rendered,
+                prompt_arg=rendered,
+                cmd=effective_cmd,
+                extra_env=env,
+                channel="folded",
+                disable_warm_pool=False,
+            )
+
+        # Prefere arquivo temporário em TMP_BASE_DIR para evitar argv enorme
+        # e/ou visível no ps. O help do Claude 2.1.x documenta a família
+        # --append-system-prompt[-file].
+        from quimera.paths import TMP_BASE_DIR
+        import os
+        import tempfile
+        tmp_dir = TMP_BASE_DIR / "claude-system-prompts"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        fd, sys_path = tempfile.mkstemp(prefix="system-", suffix=".txt", dir=str(tmp_dir))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(system_text)
+        except Exception:
+            try:
+                os.close(fd)
+            except Exception:
+                pass
+            try:
+                os.unlink(sys_path)
+            except Exception:
+                pass
+            raise
+        effective_cmd = [*effective_cmd, "--append-system-prompt-file", sys_path]
+
+        # Convertemos só a conversa para o protocolo stdin atual.
+        stdin_text = self._format_stdin_input_for_cmd(conversation, effective_cmd)
+        return CliPromptPlan(
+            stdin_text=stdin_text,
+            prompt_arg=str(conversation),
+            cmd=effective_cmd,
+            extra_env=env,
+            channel="flag",
+            disable_warm_pool=True,
+            cleanup_paths=(sys_path,),
+        )
 
     def configure_with_model(self, model_id: str) -> CliConnection:
         """Retorna conexão CLI do Claude com --model aplicado."""
