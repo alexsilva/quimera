@@ -224,6 +224,58 @@ class TestCompletionDropdownTwoEnter(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_setas_percorrem_itens_e_rolam_janela_visivel(self):
+        """A seleção percorre todos os itens e a janela acompanha o selecionado."""
+        items = [f"/item-{i:02}" for i in range(20)]
+        visible = CompletionDropdown.MAX_VISIBLE
+
+        async def run():
+            app = _TestApp(items)
+            async with app.run_test(size=(80, 24)) as pilot:
+                await _type(pilot, "/")
+                dropdown = app.query_one(CompletionDropdown)
+                self.assertEqual(_visible_labels(dropdown), items[:visible])
+
+                for _ in range(visible):
+                    await pilot.press("down")
+                await pilot.pause()
+                self.assertEqual(dropdown.get_selected(), items[visible])
+                self.assertEqual(
+                    _visible_labels(dropdown),
+                    items[1 : visible + 1],
+                )
+                marked = [
+                    widget
+                    for widget in dropdown._widgets
+                    if widget.display and widget.has_class("-mark")
+                ]
+                self.assertEqual(len(marked), 1)
+                self.assertEqual(str(marked[0].render()), items[visible])
+
+                for _ in range(len(items) - visible - 1):
+                    await pilot.press("down")
+                await pilot.pause()
+                self.assertEqual(dropdown.get_selected(), items[-1])
+                self.assertEqual(
+                    _visible_labels(dropdown),
+                    items[-visible:],
+                )
+
+                await pilot.press("down")
+                await pilot.pause()
+                self.assertEqual(dropdown.get_selected(), items[0])
+                self.assertEqual(_visible_labels(dropdown), items[:visible])
+
+                await pilot.press("up")
+                await pilot.pause()
+                self.assertEqual(dropdown.get_selected(), items[-1])
+                self.assertEqual(
+                    _visible_labels(dropdown),
+                    items[-visible:],
+                )
+
+        asyncio.run(run())
+
 
 class TestCompletionDropdownUnit(unittest.TestCase):
     """Testes unitários do CompletionDropdown sem app Textual."""
@@ -264,6 +316,18 @@ class TestCompletionDropdownUnit(unittest.TestCase):
         dd = self._make_dropdown(["/agents", "/agent-status"])
         dd.filter("/")
         self.assertTrue(dd.has_options)
+
+    def test_navegacao_unitária_percorre_todos_além_da_janela(self):
+        items = [f"/item-{i:02}" for i in range(20)]
+        dd = self._make_dropdown(items)
+        dd.filter("/")
+        for i in range(1, len(items)):
+            dd.select_next()
+            self.assertEqual(dd.get_selected(), items[i])
+        dd.select_next()
+        self.assertEqual(dd.get_selected(), items[0])
+        dd.select_prev()
+        self.assertEqual(dd.get_selected(), items[-1])
 
     def test_item_rotulado_insere_valor_e_filtra_por_apelido(self):
         """O rótulo é só exibição: o valor curto é o que entra no input."""

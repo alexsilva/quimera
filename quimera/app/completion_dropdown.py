@@ -77,7 +77,8 @@ def _as_completion(item: str | Completion) -> Completion:
 class CompletionDropdown(Vertical):
     """Dropdown de autocomplete com filtragem por digitação e navegação por setas."""
 
-    MAX_VISIBLE = 15
+    # max-height: 10 inclui a borda tall (2 linhas), deixando 8 linhas de conteúdo.
+    MAX_VISIBLE = 8
 
     DEFAULT_CSS = """
     CompletionDropdown {
@@ -105,6 +106,7 @@ class CompletionDropdown(Vertical):
         self._all: list[Completion] = []
         self._filtered: list[Completion] = []
         self._selected = 0
+        self._window_start = 0
         self._widgets: list[Static] = []
 
     def compose(self) -> ComposeResult:
@@ -121,38 +123,44 @@ class CompletionDropdown(Vertical):
         q = query.strip()
         self._filtered = [c for c in self._all if c.matches(q)]
         self._selected = 0
+        self._window_start = 0
         self._refresh()
 
-    def _visible_count(self) -> int:
-        return min(len(self._filtered), self.MAX_VISIBLE)
+    def _align_window(self) -> None:
+        if self._selected < self._window_start:
+            self._window_start = self._selected
+        elif self._selected >= self._window_start + self.MAX_VISIBLE:
+            self._window_start = self._selected - self.MAX_VISIBLE + 1
+        max_start = max(0, len(self._filtered) - self.MAX_VISIBLE)
+        self._window_start = max(0, min(self._window_start, max_start))
 
     def _refresh(self) -> None:
         shown = len(self._filtered) > 0
         self.set_class(shown, "-show")
         if not shown:
+            self._window_start = 0
             return
-        visible = self._visible_count()
-        for i, w in enumerate(self._widgets):
-            if i < visible:
-                w.update(self._filtered[i].display)
+        self._align_window()
+        for slot, w in enumerate(self._widgets):
+            index = self._window_start + slot
+            if index < len(self._filtered):
+                w.update(self._filtered[index].display)
                 w.display = True
-                w.set_class(i == self._selected, "-mark")
+                w.set_class(index == self._selected, "-mark")
             else:
                 w.display = False
 
     def select_next(self) -> None:
-        if self._visible_count() < 2:
+        if len(self._filtered) < 2:
             return
-        self._widgets[self._selected].set_class(False, "-mark")
-        self._selected = (self._selected + 1) % self._visible_count()
-        self._widgets[self._selected].set_class(True, "-mark")
+        self._selected = (self._selected + 1) % len(self._filtered)
+        self._refresh()
 
     def select_prev(self) -> None:
-        if self._visible_count() < 2:
+        if len(self._filtered) < 2:
             return
-        self._widgets[self._selected].set_class(False, "-mark")
-        self._selected = (self._selected - 1) % self._visible_count()
-        self._widgets[self._selected].set_class(True, "-mark")
+        self._selected = (self._selected - 1) % len(self._filtered)
+        self._refresh()
 
     def get_selected(self) -> str | None:
         if self._filtered:
@@ -163,6 +171,7 @@ class CompletionDropdown(Vertical):
         self.set_class(False, "-show")
         self._filtered = []
         self._selected = 0
+        self._window_start = 0
 
     @property
     def has_options(self) -> bool:
