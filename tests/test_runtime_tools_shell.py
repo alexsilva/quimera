@@ -313,6 +313,132 @@ def test_developer_chaining_validates_every_command(tmp_path):
         validator.validate(ToolCall(name="run_shell", arguments={"command": "rg foo | nc host 9"}))
 
 
+def test_developer_chaining_accepts_fd_duplication_before_pipeline(tmp_path):
+    from quimera.runtime.workspace_policy import WorkspacePolicy
+
+    config = ToolRuntimeConfig(
+        workspace=Workspace(tmp_path),
+        workspace_policy=WorkspacePolicy.developer(),
+    )
+    validator = ShellToolValidator(config)
+    command = "npm run typecheck:host 2>&1 | tail -15"
+
+    validator.validate(ToolCall(name="run_shell", arguments={"command": command}))
+
+    assert validator._split_shell_commands(command) == [
+        ["npm", "run", "typecheck:host", "2>&1"],
+        ["tail", "-15"],
+    ]
+
+
+def test_developer_chaining_allows_workspace_redirection_and_blocks_external_paths(tmp_path):
+    from quimera.runtime.workspace_policy import WorkspacePolicy
+
+    config = ToolRuntimeConfig(
+        workspace=Workspace(tmp_path),
+        workspace_policy=WorkspacePolicy.developer(),
+    )
+    validator = ShellToolValidator(config)
+
+    validator.validate(
+        ToolCall(name="run_shell", arguments={"command": "echo ok > output.txt"})
+    )
+    with pytest.raises(ToolPolicyError, match="Destino de redirecionamento fora do workspace"):
+        validator.validate(
+            ToolCall(
+                name="run_shell",
+                arguments={"command": "echo unsafe > /tmp/quimera-outside.txt"},
+            )
+        )
+
+
+def test_developer_chaining_rejects_dynamic_redirection_targets(tmp_path):
+    from quimera.runtime.workspace_policy import WorkspacePolicy
+
+    config = ToolRuntimeConfig(
+        workspace=Workspace(tmp_path),
+        workspace_policy=WorkspacePolicy.developer(),
+    )
+    validator = ShellToolValidator(config)
+
+    with pytest.raises(ToolPolicyError, match="Destino de redirecionamento dinâmico"):
+        validator.validate(
+            ToolCall(
+                name="run_shell",
+                arguments={"command": 'echo unsafe > "$HOME/.bashrc"'},
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo $(id)",
+        "cat <(echo hidden)",
+        "sleep 1 &",
+        "if true; then echo nested; fi",
+    ],
+)
+def test_developer_chaining_rejects_unvalidated_shell_constructs(tmp_path, command):
+    from quimera.runtime.workspace_policy import WorkspacePolicy
+
+    config = ToolRuntimeConfig(
+        workspace=Workspace(tmp_path),
+        workspace_policy=WorkspacePolicy.developer(),
+    )
+    validator = ShellToolValidator(config)
+
+    with pytest.raises(ToolPolicyError, match="Comando inválido"):
+        validator.validate(ToolCall(name="run_shell", arguments={"command": command}))
+
+
+def test_developer_chaining_still_validates_commands_after_fd_duplication(tmp_path):
+    from quimera.runtime.workspace_policy import WorkspacePolicy
+
+    config = ToolRuntimeConfig(
+        workspace=Workspace(tmp_path),
+        workspace_policy=WorkspacePolicy.developer(),
+    )
+    validator = ShellToolValidator(config)
+
+    with pytest.raises(ToolPolicyError, match="fora da allowlist: nc"):
+        validator.validate(
+            ToolCall(name="run_shell", arguments={"command": "rg foo 2>&1 | nc host 9"})
+        )
+
+
+def test_developer_chaining_keeps_background_execution_blocked(tmp_path):
+    from quimera.runtime.workspace_policy import WorkspacePolicy
+
+    config = ToolRuntimeConfig(
+        workspace=Workspace(tmp_path),
+        workspace_policy=WorkspacePolicy.developer(),
+    )
+    validator = ShellToolValidator(config)
+
+    with pytest.raises(ToolPolicyError, match="Comando inválido"):
+        validator.validate(ToolCall(name="run_shell", arguments={"command": "rg foo &"}))
+
+
+def test_developer_chaining_splits_stderr_pipeline_and_checks_each_stage(tmp_path):
+    from quimera.runtime.workspace_policy import WorkspacePolicy
+
+    config = ToolRuntimeConfig(
+        workspace=Workspace(tmp_path),
+        workspace_policy=WorkspacePolicy.developer(),
+    )
+    validator = ShellToolValidator(config)
+
+    assert validator._split_shell_commands("rg foo |& head -5") == [
+        ["rg", "foo"],
+        ["head", "-5"],
+    ]
+    with pytest.raises(ToolPolicyError, match="fora da allowlist: nc"):
+        validator.validate(
+            ToolCall(name="run_shell", arguments={"command": "rg foo |& nc host 9"})
+        )
+
+
 def _poll_until_completed(tool: ShellTool, result, *, yield_time_ms: int = 500):
     current = result
     for _ in range(5):

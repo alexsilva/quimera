@@ -1197,7 +1197,7 @@ class ShellToolValidator(ValidatableTool):
     """Validação de policy para as ferramentas shell."""
 
     _SHELL_CHAIN_OPERATORS = (";", "&&", "||", "|", "`", "$(")
-    _SHELL_CHAIN_TOKENS = frozenset({";", "&&", "||", "|"})
+    _SHELL_CHAIN_TOKENS = frozenset({";", "&&", "||", "|", "|&"})
     _SHELL_OPERATOR_PATTERN = re.compile(r"&&|\|\||[;|]")
     _FILE_PATH_CMDS = frozenset({"cat", "head", "tail", "less", "grep", "sed", "find", "ls"})
     _MKDIR_ALLOWED_FLAGS = frozenset({"-p", "--parents", "-v", "--verbose"})
@@ -1281,12 +1281,13 @@ class ShellToolValidator(ValidatableTool):
         policy = self.config.workspace_policy
         chaining_allowed = policy is not None and policy.shell_allow_chaining
         allowlist_skipped = policy is not None and policy.shell_skip_allowlist
+        if not chaining_allowed:
+            self._validate_shell_operators(command)
         try:
             command_tokens = self._split_shell_commands(command)
         except Exception as exc:  # noqa: BLE001
             raise ToolPolicyError(f"Comando inválido: {command}") from exc
-        if not chaining_allowed:
-            self._validate_shell_operators(command)
+        self._validate_shell_redirections(command)
         if allowlist_skipped:
             return
         for tokens in command_tokens:
@@ -1301,32 +1302,196 @@ class ShellToolValidator(ValidatableTool):
                 self._validate_mkdir_args(tokens[1:])
 
     @staticmethod
-    def _split_shell_commands(command: str) -> list[list[str]]:
-        """Divide pipelines/chains e preserva argumentos entre aspas.
+    def _parse_shell_tree(command: str):
+        """Analisa Bash com Tree-sitter; o parser nunca executa a entrada."""
+        import tree_sitter_bash
+        from tree_sitter import Language, Parser
 
-        Cada estágio é validado individualmente contra a allowlist. Assim o
-        preset developer pode usar ``&&`` e pipes sem transformar o primeiro
-        executável permitido em bypass para comandos posteriores.
+        parser = Parser(Language(tree_sitter_bash.language()))
+        source = command.encode("utf-8")
+        tree = parser.parse(source)
+        if tree.root_node.has_error:
+            raise ValueError("sintaxe shell inválida")
+        return source, tree
+
+    @staticmethod
+    def _node_text(source: bytes, node) -> str:
+        return source[node.start_byte:node.end_byte].decode("utf-8")
+
+    @classmethod
+    def _split_shell_commands(cls, command: str) -> list[list[str]]:
+        """Extrai comandos simples da CST Bash sem executar ou reescrever a entrada.
+
+        A gramática identifica a estrutura; shlex é usado apenas para decodificar
+        os argumentos de cada nó command, nunca para decidir a estrutura shell.
+        Construções compostas e expansões executáveis falham fechadas.
         """
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
-        lexer.whitespace_split = True
-        lexer.commenters = ""
+        source, tree = cls._parse_shell_tree(command)
         commands: list[list[str]] = []
-        current: list[str] = []
-        for token in lexer:
-            if token in {";", "&&", "||", "|"}:
-                if not current:
-                    raise ValueError("operador shell sem comando")
-                commands.append(current)
-                current = []
-                continue
-            if token == "&":
-                raise ValueError("execução em background não suportada")
-            current.append(token)
-        if not current:
+        separators = {";", "&&", "||", "|", "|&"}
+        forbidden_nodes = {
+            "command_substitution", "process_substitution", "arithmetic_expansion",
+            "heredoc_redirect", "herestring_redirect",
+        }
+        allowed_redirects = {">", ">>", "<", ">&", "<&", ">|", "&>"}
+
+        def descendants(node):
+            stack = list(reversed(node.children))
+            while stack:
+                child = stack.pop()
+                yield child
+                stack.extend(reversed(child.children))
+
+        def redirect_tokens(node) -> tuple[list[str], str | None]:
+            operator = next(
+                (child.type for child in node.children if child.type in allowed_redirects),
+                None,
+            )
+            if operator is None:
+                raise ValueError("tipo de redirecionamento não suportado")
+            destination = next(
+                (
+                    child for child in reversed(node.named_children)
+                    if child.type != "file_descriptor"
+                ),
+                None,
+            )
+            if destination is None or destination.type not in {"word", "number", "string"}:
+                raise ValueError("destino de redirecionamento inválido")
+            raw_target = cls._node_text(source, destination)
+            parsed_target = shlex.split(raw_target, posix=True)
+            if len(parsed_target) != 1:
+                raise ValueError("destino de redirecionamento inválido")
+            descriptor = next(
+                (cls._node_text(source, child) for child in node.children
+                 if child.type == "file_descriptor"),
+                "",
+            )
+            prefix = descriptor
+            if operator in {">&", "<&"} and parsed_target[0].isdigit():
+                return [f"{prefix}{operator}{parsed_target[0]}"], None
+            return [f"{prefix}{operator}", parsed_target[0]], parsed_target[0]
+
+        def add_command(node, redirects=()):
+            if any(child.type == "variable_assignment" for child in descendants(node)):
+                raise ValueError("atribuição de ambiente inline não suportada")
+            command_name = next(
+                (child for child in node.named_children if child.type == "command_name"),
+                None,
+            )
+            if command_name is None:
+                raise ValueError("comando sem executável")
+            if any(child.type in forbidden_nodes or child.type in {
+                "simple_expansion", "expansion", "concatenation",
+            } for child in descendants(command_name)):
+                raise ValueError("executável dinâmico não permitido")
+            if any(child.type in forbidden_nodes for child in descendants(node)):
+                raise ValueError("substituição de comando/processo não permitida")
+            raw = cls._node_text(source, node)
+            tokens = shlex.split(raw, posix=True)
+            if not tokens:
+                raise ValueError("comando vazio")
+            tokens.extend(redirects)
+            commands.append(tokens)
+
+        def visit(node):
+            kind = node.type
+            if kind == "program":
+                for child in node.children:
+                    if child.type in separators or child.type in {"comment", "\n"}:
+                        continue
+                    visit(child)
+                return
+            if kind in {"pipeline", "list"}:
+                for child in node.children:
+                    if child.type in separators:
+                        continue
+                    if child.type == "&":
+                        raise ValueError("execução em background não permitida")
+                    visit(child)
+                return
+            if kind == "command":
+                if any(child.type in {"file_redirect", "herestring_redirect", "heredoc_redirect"}
+                       for child in node.named_children):
+                    raise ValueError("redirecionamento inline não suportado")
+                add_command(node)
+                return
+            if kind == "redirected_statement":
+                body = next((child for child in node.named_children
+                             if child.type != "file_redirect"), None)
+                if body is None or body.type != "command":
+                    raise ValueError("redirecionamento de comando composto não suportado")
+                redirs: list[str] = []
+                for redirect in (child for child in node.named_children
+                                 if child.type == "file_redirect"):
+                    tokens, _ = redirect_tokens(redirect)
+                    redirs.extend(tokens)
+                add_command(body, redirs)
+                return
+            if kind in {"comment"}:
+                return
+            raise ValueError(f"construção shell não suportada: {kind}")
+
+        visit(tree.root_node)
+        if not commands:
             raise ValueError("comando incompleto")
-        commands.append(current)
         return commands
+
+    def _validate_shell_redirections(self, command: str) -> None:
+        """Confina destinos de redirecionamento ao workspace (exceto /dev/null)."""
+        source, tree = self._parse_shell_tree(command)
+        stack = [tree.root_node]
+        allowed_redirects = {">", ">>", "<", ">&", "<&", ">|", "&>"}
+        while stack:
+            node = stack.pop()
+            if node.type in {"file_redirect", "herestring_redirect", "heredoc_redirect"}:
+                if node.type != "file_redirect":
+                    raise ToolPolicyError("Tipo de redirecionamento não permitido")
+                operator = next(
+                    (child.type for child in node.children if child.type in allowed_redirects),
+                    None,
+                )
+                if operator is None:
+                    raise ToolPolicyError("Tipo de redirecionamento não permitido")
+                destination = next(
+                    (
+                        child for child in reversed(node.named_children)
+                        if child.type != "file_descriptor"
+                    ),
+                    None,
+                )
+                if destination is not None and destination.type in {"word", "string"}:
+                    dynamic_types = {
+                        "simple_expansion", "expansion", "command_substitution",
+                        "process_substitution", "concatenation",
+                    }
+                    descendants = list(destination.children)
+                    while descendants:
+                        child = descendants.pop()
+                        if child.type in dynamic_types:
+                            raise ToolPolicyError(
+                                "Destino de redirecionamento dinâmico não permitido"
+                            )
+                        descendants.extend(child.children)
+                    raw_target = self._node_text(source, destination)
+                    try:
+                        parsed_target = shlex.split(raw_target, posix=True)
+                    except ValueError as exc:
+                        raise ToolPolicyError(
+                            "Destino de redirecionamento inválido"
+                        ) from exc
+                    if len(parsed_target) != 1:
+                        raise ToolPolicyError("Destino de redirecionamento inválido")
+                    raw_path = parsed_target[0]
+                    if raw_path != "/dev/null":
+                        candidate = Path(raw_path).expanduser()
+                        if not candidate.is_absolute():
+                            candidate = self.workspace.cwd / candidate
+                        if not is_path_inside(candidate.resolve(), self.workspace.cwd):
+                            raise ToolPolicyError(
+                                f"Destino de redirecionamento fora do workspace: {raw_path}"
+                            )
+            stack.extend(node.children)
 
     def _normalize_allowed_executable(self, first_token: str) -> str:
         """Normaliza executáveis relativos/absolutos dentro da workspace para allowlist.
