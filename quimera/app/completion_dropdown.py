@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from rich.style import Style
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.suggester import Suggester
@@ -74,11 +76,11 @@ def _as_completion(item: str | Completion) -> Completion:
     return item if isinstance(item, Completion) else Completion(str(item))
 
 
+_MARK_STYLE = Style(reverse=True, bold=True)
+
+
 class CompletionDropdown(Vertical):
     """Dropdown de autocomplete com filtragem por digitação e navegação por setas."""
-
-    # max-height: 10 inclui a borda tall (2 linhas), deixando 8 linhas de conteúdo.
-    MAX_VISIBLE = 8
 
     DEFAULT_CSS = """
     CompletionDropdown {
@@ -88,16 +90,16 @@ class CompletionDropdown(Vertical):
         border: tall $primary;
         overflow-y: auto;
         margin: 0 1;
+        padding: 0 1;
     }
     CompletionDropdown.-show {
         display: block;
     }
-    .completion-item {
-        padding: 0 1;
-    }
-    .completion-item.-mark {
-        background: $accent;
-        color: $text;
+    #cd-list {
+        width: 1fr;
+        height: auto;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
     }
     """
 
@@ -106,15 +108,9 @@ class CompletionDropdown(Vertical):
         self._all: list[Completion] = []
         self._filtered: list[Completion] = []
         self._selected = 0
-        self._window_start = 0
-        self._widgets: list[Static] = []
 
     def compose(self) -> ComposeResult:
-        for i in range(self.MAX_VISIBLE):
-            yield Static("", id=f"cd-{i}", classes="completion-item")
-
-    def on_mount(self) -> None:
-        self._widgets = [self.query_one(f"#cd-{i}", Static) for i in range(self.MAX_VISIBLE)]
+        yield Static("", id="cd-list")
 
     def set_completions(self, completions: Sequence[str | Completion]) -> None:
         self._all = [_as_completion(item) for item in completions or ()]
@@ -123,32 +119,41 @@ class CompletionDropdown(Vertical):
         q = query.strip()
         self._filtered = [c for c in self._all if c.matches(q)]
         self._selected = 0
-        self._window_start = 0
         self._refresh()
 
-    def _align_window(self) -> None:
-        if self._selected < self._window_start:
-            self._window_start = self._selected
-        elif self._selected >= self._window_start + self.MAX_VISIBLE:
-            self._window_start = self._selected - self.MAX_VISIBLE + 1
-        max_start = max(0, len(self._filtered) - self.MAX_VISIBLE)
-        self._window_start = max(0, min(self._window_start, max_start))
+    def _render_items(self) -> Text:
+        text = Text()
+        for index, completion in enumerate(self._filtered):
+            if index:
+                text.append("\n")
+            text.append(
+                completion.display,
+                style=_MARK_STYLE if index == self._selected else "",
+            )
+        return text
+
+    def _scroll_selected(self) -> None:
+        """Mantém o item selecionado dentro da área visível do dropdown."""
+        capacity = max(1, self.content_size.height)
+        top = self.scroll_y
+        if self._selected < top:
+            target = self._selected
+        elif self._selected >= top + capacity:
+            target = self._selected - capacity + 1
+        else:
+            return
+        self.scroll_to(y=target, animate=False, immediate=True)
 
     def _refresh(self) -> None:
         shown = len(self._filtered) > 0
         self.set_class(shown, "-show")
         if not shown:
-            self._window_start = 0
+            if self.is_mounted:
+                self.query_one("#cd-list", Static).update("")
             return
-        self._align_window()
-        for slot, w in enumerate(self._widgets):
-            index = self._window_start + slot
-            if index < len(self._filtered):
-                w.update(self._filtered[index].display)
-                w.display = True
-                w.set_class(index == self._selected, "-mark")
-            else:
-                w.display = False
+        if self.is_mounted:
+            self.query_one("#cd-list", Static).update(self._render_items())
+            self._scroll_selected()
 
     def select_next(self) -> None:
         if len(self._filtered) < 2:
@@ -171,7 +176,8 @@ class CompletionDropdown(Vertical):
         self.set_class(False, "-show")
         self._filtered = []
         self._selected = 0
-        self._window_start = 0
+        if self.is_mounted:
+            self.query_one("#cd-list", Static).update("")
 
     @property
     def has_options(self) -> bool:

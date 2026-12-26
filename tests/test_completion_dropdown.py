@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
-from textual.widgets import Input
+from textual.widgets import Input, Static
 
 from quimera.app.completion_dropdown import (
     Completion,
@@ -224,55 +224,89 @@ class TestCompletionDropdownTwoEnter(unittest.TestCase):
 
         asyncio.run(run())
 
-    def test_setas_percorrem_itens_e_rolam_janela_visivel(self):
-        """A seleção percorre todos os itens e a janela acompanha o selecionado."""
+    def test_setas_percorrem_todos_itens_com_highlight_e_scroll_visiveis(self):
+        """A seleção percorre todos os itens; highlight e scroll acompanham."""
         items = [f"/item-{i:02}" for i in range(20)]
-        visible = CompletionDropdown.MAX_VISIBLE
 
         async def run():
             app = _TestApp(items)
             async with app.run_test(size=(80, 24)) as pilot:
                 await _type(pilot, "/")
                 dropdown = app.query_one(CompletionDropdown)
-                self.assertEqual(_visible_labels(dropdown), items[:visible])
+                self.assertEqual(_rendered_labels(dropdown), items)
+                self.assertEqual(_marked_label(dropdown), items[0])
+                self.assertEqual(dropdown.scroll_y, 0)
 
-                for _ in range(visible):
+                capacity = dropdown.content_size.height
+                self.assertGreater(capacity, 0)
+                self.assertLess(capacity, len(items))
+
+                for _ in range(capacity):
                     await pilot.press("down")
-                await pilot.pause()
-                self.assertEqual(dropdown.get_selected(), items[visible])
+                    await pilot.pause()
+                self.assertEqual(dropdown.get_selected(), items[capacity])
+                self.assertGreater(dropdown.scroll_y, 0)
+                self.assert_selected_visible(dropdown, capacity)
                 self.assertEqual(
-                    _visible_labels(dropdown),
-                    items[1 : visible + 1],
+                    _marked_label(dropdown),
+                    items[capacity],
                 )
-                marked = [
-                    widget
-                    for widget in dropdown._widgets
-                    if widget.display and widget.has_class("-mark")
-                ]
-                self.assertEqual(len(marked), 1)
-                self.assertEqual(str(marked[0].render()), items[visible])
 
-                for _ in range(len(items) - visible - 1):
+                for _ in range(len(items) - capacity - 1):
                     await pilot.press("down")
-                await pilot.pause()
+                    await pilot.pause()
                 self.assertEqual(dropdown.get_selected(), items[-1])
+                self.assert_selected_visible(dropdown, len(items) - 1)
                 self.assertEqual(
-                    _visible_labels(dropdown),
-                    items[-visible:],
+                    _marked_label(dropdown),
+                    items[-1],
                 )
 
                 await pilot.press("down")
                 await pilot.pause()
                 self.assertEqual(dropdown.get_selected(), items[0])
-                self.assertEqual(_visible_labels(dropdown), items[:visible])
+                self.assertEqual(dropdown.scroll_y, 0)
+                self.assert_selected_visible(dropdown, 0)
+                self.assertEqual(_marked_label(dropdown), items[0])
 
                 await pilot.press("up")
                 await pilot.pause()
                 self.assertEqual(dropdown.get_selected(), items[-1])
-                self.assertEqual(
-                    _visible_labels(dropdown),
-                    items[-visible:],
-                )
+                self.assert_selected_visible(dropdown, len(items) - 1)
+                self.assertEqual(_marked_label(dropdown), items[-1])
+
+        asyncio.run(run())
+
+    def assert_selected_visible(self, dropdown: CompletionDropdown, selected: int) -> None:
+        capacity = dropdown.content_size.height
+        top = int(dropdown.scroll_y)
+        self.assertGreaterEqual(selected, top)
+        self.assertLess(selected, top + capacity)
+
+    def test_scroll_acompanha_selecao_em_viewport_reduzido(self):
+        """Com menos linhas visíveis que itens, highlight e scroll não somem."""
+        items = [f"/item-{i:02}" for i in range(20)]
+
+        async def run():
+            app = _TestApp(items)
+            async with app.run_test(size=(80, 24)) as pilot:
+                await _type(pilot, "/")
+                dropdown = app.query_one(CompletionDropdown)
+                dropdown.styles.max_height = 6
+                await pilot.pause()
+
+                capacity = dropdown.content_size.height
+                self.assertGreater(capacity, 0)
+                self.assertLess(capacity, 8)
+                self.assertLess(capacity, len(items))
+
+                for _ in range(capacity + 2):
+                    await pilot.press("down")
+                    await pilot.pause()
+
+                self.assertGreater(dropdown.scroll_y, 0)
+                self.assert_selected_visible(dropdown, dropdown._selected)
+                self.assertEqual(_marked_label(dropdown), items[dropdown._selected])
 
         asyncio.run(run())
 
@@ -425,12 +459,26 @@ class _GateApp(App):
         event.input.value = ""
 
 
-def _visible_labels(dropdown: CompletionDropdown) -> list[str]:
-    return [
-        str(widget.render())
-        for widget in dropdown.query(".completion-item")
-        if widget.display
-    ]
+def _rendered_lines(dropdown: CompletionDropdown) -> list[str]:
+    rendered = dropdown.query_one("#cd-list", Static).render()
+    text = str(rendered)
+    return text.splitlines() if text else []
+
+
+def _rendered_labels(dropdown: CompletionDropdown) -> list[str]:
+    if not dropdown.has_class("-show"):
+        return []
+    return _rendered_lines(dropdown)
+
+
+def _marked_label(dropdown: CompletionDropdown) -> str | None:
+    rendered = dropdown.query_one("#cd-list", Static).render()
+    if not hasattr(rendered, "spans"):
+        return None
+    for span in rendered.spans:
+        if span.style.reverse:
+            return str(rendered.plain[span.start : span.end])
+    return None
 
 
 class TestCompletionDropdownLabeled(unittest.TestCase):
@@ -461,7 +509,7 @@ class TestCompletionDropdownLabeled(unittest.TestCase):
                 self.assertEqual(input_widget.value, "/stop ")
                 self.assertTrue(dropdown.has_class("-show"), "as execuções aparecem logo após o comando")
                 self.assertEqual(
-                    _visible_labels(dropdown),
+                    _rendered_labels(dropdown),
                     [
                         "#1 codex-gpt-5-6-sol · 00:12 · revisa o módulo",
                         "#2 claude-sonnet · 00:03 · documenta o protocolo",
@@ -487,7 +535,7 @@ class TestCompletionDropdownLabeled(unittest.TestCase):
                 await _type(pilot, "/stop cla")
                 dropdown = app.query_one(CompletionDropdown)
                 self.assertEqual(
-                    _visible_labels(dropdown),
+                    _rendered_labels(dropdown),
                     ["#2 claude-sonnet · 00:03 · documenta o protocolo"],
                 )
 
