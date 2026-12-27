@@ -1,20 +1,11 @@
-"""Superfície pública estável do pacote ``quimera.app``."""
+"""Componentes leves e exports auxiliares do pacote quimera.app.
 
-from importlib import import_module
+A aplicação principal deve ser importada explicitamente de quimera.app.core.
+O pacote não importa o composition root aqui para evitar carregar a árvore de
+dependências da UI/runtime durante imports de submódulos do pacote.
+"""
 
 from .config import logger
 from .handlers import PromptAwareStderrHandler
 
-# Keep package-level exports limited to the supported public API.
-__all__ = ["QuimeraApp", "logger", "PromptAwareStderrHandler"]
-
-
-def __getattr__(name: str):
-    """Importa ``QuimeraApp`` sob demanda para evitar ciclos de import."""
-    if name == "QuimeraApp":
-        from .core import QuimeraApp
-
-        return QuimeraApp
-    if name == "core":
-        return import_module(".core", __name__)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+__all__ = ["logger", "PromptAwareStderrHandler"]

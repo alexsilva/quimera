@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from quimera.app import QuimeraApp
+from quimera.app.core import QuimeraApp
 from quimera.runtime.drivers.tool_schemas import resolve_tool_schemas
 from quimera.runtime.models import ToolCall
 from quimera.ui.base import RendererBase

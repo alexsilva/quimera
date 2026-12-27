@@ -5,6 +5,7 @@ tokens OAuth do Codex CLI (mesma conta), sem executar o binário ``codex``.
 O codec contém apenas as diferenças da Responses API; execução, HTTP,
 refresh/retry e loop de tools pertencem ao :class:`CloudDriver` comum.
 """
+
 from __future__ import annotations
 
 import json
@@ -39,13 +40,13 @@ DEFAULT_CODEX_CLOUD_BASE_URL = "https://chatgpt.com/backend-api/codex"
 _MAX_REASONING_ITEMS = 256
 
 # Orçamento do loop de tools dimensionado para a janela dos modelos do
-# backend Codex (gpt-5.x, ~272k tokens): o default herdado (240k chars) força
-# compactação prematura com ~¾ da janela ainda livre, e o modelo "esquece"
-# o que leu em hops antigos muito antes do necessário.
+# backend Codex (gpt-5.x, ~272k tokens). Os limites são tokens estimados pelo
+# contador injetável do harness, não caracteres serializados.
 CODEX_LOOP_BUDGET = ToolLoopBudget(
     max_messages=480,
-    max_chars=720_000,
-    recent_window_chars=360_000,
+    max_tokens=180_000,
+    recent_window_tokens=90_000,
+    max_tool_result_tokens=12_000,
 )
 
 # Equivalente à seção "Preamble messages" do system prompt do Codex CLI.
@@ -118,7 +119,9 @@ def _user_content_to_input_parts(content) -> list[dict]:
                 continue
             ptype = part.get("type")
             if ptype == "text":
-                parts.append({"type": "input_text", "text": str(part.get("text") or "")})
+                parts.append(
+                    {"type": "input_text", "text": str(part.get("text") or "")}
+                )
             elif ptype == "image_url":
                 image = part.get("image_url")
                 url = image.get("url") if isinstance(image, dict) else image
@@ -134,13 +137,16 @@ def _chat_tools_to_responses_tools(tools: list[dict]) -> list[dict]:
         function = tool.get("function") if isinstance(tool, dict) else None
         if not isinstance(function, dict):
             continue
-        converted.append({
-            "type": "function",
-            "name": function.get("name"),
-            "description": function.get("description") or "",
-            "parameters": function.get("parameters") or {"type": "object", "properties": {}},
-            "strict": False,
-        })
+        converted.append(
+            {
+                "type": "function",
+                "name": function.get("name"),
+                "description": function.get("description") or "",
+                "parameters": function.get("parameters")
+                or {"type": "object", "properties": {}},
+                "strict": False,
+            }
+        )
     return converted
 
 
@@ -197,37 +203,45 @@ class CodexCloudBackend:
                     instructions.append(text)
                 continue
             if role == "user":
-                input_items.append({
-                    "type": "message",
-                    "role": "user",
-                    "content": _user_content_to_input_parts(content),
-                })
+                input_items.append(
+                    {
+                        "type": "message",
+                        "role": "user",
+                        "content": _user_content_to_input_parts(content),
+                    }
+                )
                 continue
             if role == "assistant":
                 text = _content_parts_to_text(content).strip()
                 if text:
-                    input_items.append({
-                        "type": "message",
-                        "role": "assistant",
-                        "content": [{"type": "output_text", "text": text}],
-                    })
+                    input_items.append(
+                        {
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": text}],
+                        }
+                    )
                 for tool_call in message.get("tool_calls") or []:
                     function = tool_call.get("function") or {}
                     call_id = tool_call.get("id")
                     input_items.extend(self._reasoning_items.get(str(call_id)) or ())
-                    input_items.append({
-                        "type": "function_call",
-                        "call_id": call_id,
-                        "name": function.get("name"),
-                        "arguments": function.get("arguments") or "{}",
-                    })
+                    input_items.append(
+                        {
+                            "type": "function_call",
+                            "call_id": call_id,
+                            "name": function.get("name"),
+                            "arguments": function.get("arguments") or "{}",
+                        }
+                    )
                 continue
             if role == "tool":
-                input_items.append({
-                    "type": "function_call_output",
-                    "call_id": message.get("tool_call_id"),
-                    "output": _content_parts_to_text(content),
-                })
+                input_items.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": message.get("tool_call_id"),
+                        "output": _content_parts_to_text(content),
+                    }
+                )
 
         instructions.append(PREAMBLE_INSTRUCTIONS)
         body: dict = {
@@ -412,7 +426,10 @@ class CodexCloudBackend:
             if etype == "response.output_item.done":
                 item = event.get("item") or {}
                 itype = item.get("type")
-                if itype == "message" and str(item.get("id") or "") in commentary_item_ids:
+                if (
+                    itype == "message"
+                    and str(item.get("id") or "") in commentary_item_ids
+                ):
                     _close_reasoning()
                 elif itype == "reasoning":
                     pending_reasoning.append(item)
@@ -421,11 +438,13 @@ class CodexCloudBackend:
                     if pending_reasoning and call_id:
                         self._remember_reasoning(call_id, pending_reasoning)
                         pending_reasoning = []
-                    raw_tool_calls.append({
-                        "call_id": call_id,
-                        "name": item.get("name") or "",
-                        "arguments": item.get("arguments"),
-                    })
+                    raw_tool_calls.append(
+                        {
+                            "call_id": call_id,
+                            "name": item.get("name") or "",
+                            "arguments": item.get("arguments"),
+                        }
+                    )
                 continue
 
             if etype == "response.failed":
@@ -480,14 +499,18 @@ class CodexCloudBackend:
 
         tool_calls: list[dict] = []
         for raw in raw_tool_calls:
-            arguments, argument_error = _parse_tool_arguments(raw["name"], raw["arguments"])
-            tool_calls.append({
-                "id": raw["call_id"],
-                "name": raw["name"],
-                "arguments": arguments,
-                "raw_arguments": raw["arguments"],
-                "argument_error": argument_error,
-            })
+            arguments, argument_error = _parse_tool_arguments(
+                raw["name"], raw["arguments"]
+            )
+            tool_calls.append(
+                {
+                    "id": raw["call_id"],
+                    "name": raw["name"],
+                    "arguments": arguments,
+                    "raw_arguments": raw["arguments"],
+                    "argument_error": argument_error,
+                }
+            )
         return text, tool_calls
 
     consume_stream = _consume_stream

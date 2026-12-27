@@ -24,7 +24,15 @@ def test_tool_result_to_prompt_payload_is_minimal_and_truncated():
 
     payload = result.to_prompt_payload(max_chars=40)
 
-    assert set(payload) == {"ok", "content", "error", "error_type", "hint", "truncated", "exit_code"}
+    assert set(payload) == {
+        "ok",
+        "content",
+        "error",
+        "error_type",
+        "hint",
+        "truncated",
+        "exit_code",
+    }
     assert payload["ok"] is False
     assert payload["exit_code"] == 7
     assert payload["error_type"] == "generic"
@@ -49,3 +57,28 @@ def test_tool_result_to_prompt_payload_includes_policy_type_and_hint():
 
     assert payload["error_type"] == "policy"
     assert payload["hint"] == "Use um comando por vez."
+
+
+def test_tool_result_payload_supports_token_counter():
+    class Counter:
+        @staticmethod
+        def count_text(value):
+            return len(value)
+
+    result = ToolResult(
+        ok=False,
+        tool_name="run_shell",
+        content="BEGIN-" + "x" * 1000 + "-FINAL",
+        error="e" * 500,
+    )
+    payload = result.to_prompt_payload(
+        max_chars=10_000,
+        max_tokens=200,
+        token_counter=Counter(),
+    )
+
+    assert len(payload["content"]) <= 150
+    assert len(payload["error"]) <= 25
+    assert payload["truncated"] is True
+    assert payload["content"].startswith("BEGIN-")
+    assert payload["content"].endswith("-FINAL")

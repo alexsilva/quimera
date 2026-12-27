@@ -4,6 +4,7 @@ Driver para endpoints compatíveis com a API OpenAI: Ollama, OpenRouter, LM Stud
 Suporta tool calling nativo e streaming interno (coleta tokens sem bloquear no timeout).
 A exibição da resposta final segue o pipeline normal do app (show_message).
 """
+
 from __future__ import annotations
 
 import concurrent.futures
@@ -43,6 +44,7 @@ from .prompt_adapter import (
 )
 from ..errors import ToolValidationError
 from ..models import ToolCall, ToolResult
+from ..context.token_counter import DEFAULT_TOKEN_COUNTER, TokenCounter
 
 MAX_TOOL_HOPS = DEFAULT_MAX_TOOL_HOPS
 
@@ -218,8 +220,14 @@ def _fatal_api_error_message(exc: Exception) -> str | None:
         body = getattr(exc, "body", None) or {}
         provider = ""
         if isinstance(body, dict):
-            meta = body.get("error", {}).get("metadata", {}) if isinstance(body.get("error"), dict) else {}
-            provider_name = meta.get("provider_name", "") if isinstance(meta, dict) else ""
+            meta = (
+                body.get("error", {}).get("metadata", {})
+                if isinstance(body.get("error"), dict)
+                else {}
+            )
+            provider_name = (
+                meta.get("provider_name", "") if isinstance(meta, dict) else ""
+            )
             if provider_name:
                 provider = f" (provider: {provider_name})"
         return f"Erro fatal: modelo não encontrado{provider}. Verifique o nome do modelo configurado."
@@ -228,6 +236,7 @@ def _fatal_api_error_message(exc: Exception) -> str | None:
     if _OAIBadRequestError is not Exception and isinstance(exc, _OAIBadRequestError):
         return "Erro fatal: o provedor rejeitou a requisição como inválida."
     return None
+
 
 _logger = logging.getLogger(__name__)
 
@@ -244,11 +253,6 @@ _MAX_TOOL_RESULT_CHARS = 32_000
 _MAX_TOOL_LOOP_MESSAGES = 240
 _MAX_TOOL_LOOP_CHARS = 240_000
 
-# Estimativa deliberadamente conservadora e independente de tokenizer/modelo.
-# O orçamento configurado em tokens é convertido para chars apenas para decidir
-# quando compactar histórico local. Providers continuam responsáveis pela
-# tokenização real do request.
-_CONTEXT_ESTIMATE_CHARS_PER_TOKEN = 3
 _DEFAULT_OUTPUT_RESERVE_TOKENS = 4_096
 
 # Janela recente do loop de tools mantida com conteúdo integral (em chars).
@@ -268,17 +272,18 @@ _COMPACTION_NOTE = (
 class ToolLoopBudget:
     """Orçamentos do harness de contexto do loop de tools.
 
-    Medidos em caracteres serializados (proxy de tokens sem tokenizer). Os
-    defaults servem modelos de janela modesta (~128k tokens); drivers de
-    modelos com janela maior devem passar valores proporcionais — orçamento
-    muito abaixo da janela real força compactação prematura e o modelo perde
-    o que leu em hops antigos.
+    Os campos *_chars preservam compatibilidade legada. Quando max_tokens é
+    informado, o loop usa exclusivamente os campos *_tokens e o contador.
     """
 
     max_messages: int = _MAX_TOOL_LOOP_MESSAGES
     max_chars: int = _MAX_TOOL_LOOP_CHARS
     recent_window_chars: int = _RECENT_TOOL_WINDOW_CHARS
     max_tool_result_chars: int = _MAX_TOOL_RESULT_CHARS
+    max_tokens: int | None = None
+    recent_window_tokens: int | None = None
+    max_tool_result_tokens: int | None = None
+
 
 # Ledger de chamadas removidas do contexto: evita que o modelo re-explore
 # ações cujos pares foram descartados por limite de espaço.
@@ -342,6 +347,7 @@ class _BackendSemaphore(threading.Semaphore):
                     continue
                 self._value += 1
                 self._cond.notify()
+
 
 # Intervalo de polling ao aguardar slot no semáforo global, permitindo
 # checar cancel_event periodicamente em vez de bloquear indefinidamente.
@@ -472,15 +478,10 @@ def _messages_size(messages: list[dict]) -> int:
     return sum(_message_size(message) for message in messages)
 
 
-def _tools_size(tools: list[dict]) -> int:
-    """Tamanho serializado aproximado dos schemas enviados junto ao request."""
-    if not tools:
-        return 0
-    return len(json.dumps(tools, ensure_ascii=False, default=str, separators=(",", ":")))
-
-
-def _context_char_budget(context_window: int | None, context_reserve_tokens: int | None) -> int | None:
-    """Converte a janela configurada em um orçamento conservador de entrada."""
+def _context_token_budget(
+    context_window: int | None, context_reserve_tokens: int | None
+) -> int | None:
+    """Retorna o orçamento de entrada em tokens após reservar a saída."""
     if context_window is None:
         return None
     try:
@@ -491,16 +492,109 @@ def _context_char_budget(context_window: int | None, context_reserve_tokens: int
         return None
 
     try:
-        reserve = int(context_reserve_tokens) if context_reserve_tokens is not None else _DEFAULT_OUTPUT_RESERVE_TOKENS
+        reserve = (
+            int(context_reserve_tokens)
+            if context_reserve_tokens is not None
+            else _DEFAULT_OUTPUT_RESERVE_TOKENS
+        )
     except (TypeError, ValueError):
         reserve = _DEFAULT_OUTPUT_RESERVE_TOKENS
     reserve = max(1, reserve)
     if reserve >= window:
         return 0
-    return (window - reserve) * _CONTEXT_ESTIMATE_CHARS_PER_TOKEN
+    return window - reserve
 
 
-def _compact_pair(assistant: dict, tools: list[dict]) -> tuple[dict, list[dict]]:
+def _context_scaled_loop_budget(
+    context_window: int | None,
+    context_reserve_tokens: int | None,
+    budget: ToolLoopBudget | None = None,
+) -> ToolLoopBudget:
+    """Scale tool-history limits to the declared context window."""
+    if budget is not None:
+        return budget
+    base = ToolLoopBudget()
+    if context_window is None:
+        return base
+    try:
+        window = int(context_window)
+    except (TypeError, ValueError):
+        return base
+    if window <= 0:
+        return base
+
+    try:
+        reserve = (
+            int(context_reserve_tokens)
+            if context_reserve_tokens is not None
+            else _DEFAULT_OUTPUT_RESERVE_TOKENS
+        )
+    except (TypeError, ValueError):
+        reserve = _DEFAULT_OUTPUT_RESERVE_TOKENS
+    input_tokens = max(1, window - max(1, reserve))
+    max_tokens = min(input_tokens * 3 // 4, 128_000)
+    return ToolLoopBudget(
+        max_messages=max(
+            12, min(1_000, int(math.ceil(base.max_messages * window / 128_000)))
+        ),
+        max_chars=base.max_chars,
+        recent_window_chars=base.recent_window_chars,
+        max_tool_result_chars=base.max_tool_result_chars,
+        max_tokens=max_tokens,
+        recent_window_tokens=max(1, max_tokens // 2),
+        max_tool_result_tokens=max(1, min(8_000, max_tokens // 8)),
+    )
+
+
+def _truncate_middle(text: str, limit: int) -> str:
+    """Keep both the beginning and end of a compacted result."""
+    if len(text) <= limit or _COMPACTION_NOTE in text:
+        return text
+    gap_marker = "…[trecho intermediário omitido]…"
+    available = max(0, limit - len(_COMPACTION_NOTE) - len(gap_marker))
+    head_size = (available + 1) // 2
+    tail_size = available - head_size
+    compacted = text[:head_size] + gap_marker
+    if tail_size:
+        compacted += text[-tail_size:]
+    return compacted + _COMPACTION_NOTE
+
+
+def _truncate_middle_tokens(text: str, limit: int, token_counter: TokenCounter) -> str:
+    if token_counter.count_text(text) <= limit:
+        return text
+    note_present = text.endswith(_COMPACTION_NOTE)
+    source = text[: -len(_COMPACTION_NOTE)] if note_present else text
+    marker = "…[trecho intermediário omitido]…"
+    note = _COMPACTION_NOTE
+    if token_counter.count_text(marker + note) > limit:
+        note = "\n[compactado]"
+    if token_counter.count_text(marker + note) > limit:
+        marker, note = "…", ""
+    if token_counter.count_text(marker + note) > limit:
+        return ""
+    low, high = 0, len(source)
+    best = marker + note
+    while low <= high:
+        kept = (low + high) // 2
+        head = (kept + 1) // 2
+        tail = kept - head
+        candidate = source[:head] + marker + (source[-tail:] if tail else "") + note
+        if token_counter.count_text(candidate) <= limit:
+            best, low = candidate, kept + 1
+        else:
+            high = kept - 1
+    return best
+
+
+def _compact_pair(
+    assistant: dict,
+    tools: list[dict],
+    *,
+    token_counter: TokenCounter | None = None,
+    assistant_limit_tokens: int = 1_500,
+    tool_limit_tokens: int = 700,
+) -> tuple[dict, list[dict]]:
     """Reduz um par antigo do loop a um resumo curto, preservando a estrutura.
 
     O assistant mantém tool_calls integrais (nome + argumentos são a memória do
@@ -509,15 +603,31 @@ def _compact_pair(assistant: dict, tools: list[dict]) -> tuple[dict, list[dict]]
     """
     compact_assistant = assistant
     content = assistant.get("content")
-    if isinstance(content, str) and len(content) > _COMPACTED_ASSISTANT_CHARS:
+    if isinstance(content, str) and (
+        token_counter.count_text(content) > assistant_limit_tokens
+        if token_counter is not None
+        else len(content) > _COMPACTED_ASSISTANT_CHARS
+    ):
         compact_assistant = dict(assistant)
-        compact_assistant["content"] = content[:_COMPACTED_ASSISTANT_CHARS] + _COMPACTION_NOTE
+        compact_assistant["content"] = (
+            _truncate_middle_tokens(content, assistant_limit_tokens, token_counter)
+            if token_counter is not None
+            else _truncate_middle(content, _COMPACTED_ASSISTANT_CHARS)
+        )
     compact_tools: list[dict] = []
     for tool in tools:
         tool_content = tool.get("content")
-        if isinstance(tool_content, str) and len(tool_content) > _COMPACTED_TOOL_RESULT_CHARS:
+        if isinstance(tool_content, str) and (
+            token_counter.count_text(tool_content) > tool_limit_tokens
+            if token_counter is not None
+            else len(tool_content) > _COMPACTED_TOOL_RESULT_CHARS
+        ):
             compact_tool = dict(tool)
-            compact_tool["content"] = tool_content[:_COMPACTED_TOOL_RESULT_CHARS] + _COMPACTION_NOTE
+            compact_tool["content"] = (
+                _truncate_middle_tokens(tool_content, tool_limit_tokens, token_counter)
+                if token_counter is not None
+                else _truncate_middle(tool_content, _COMPACTED_TOOL_RESULT_CHARS)
+            )
             compact_tools.append(compact_tool)
         else:
             compact_tools.append(tool)
@@ -560,6 +670,7 @@ def _prune_tool_loop_messages(
     budget: ToolLoopBudget | None = None,
     *,
     max_chars: int | None = None,
+    token_counter: TokenCounter | None = None,
 ) -> list[dict]:
     """Compacta e limita o histórico do loop de tools sem apagar a memória.
 
@@ -579,10 +690,35 @@ def _prune_tool_loop_messages(
     effective_max_chars = budget.max_chars
     if max_chars is not None:
         effective_max_chars = max(0, min(effective_max_chars, int(max_chars)))
-    if (
-        len(messages) <= budget.max_messages
-        and _messages_size(messages) <= effective_max_chars
-    ):
+    token_mode = token_counter is not None and budget.max_tokens is not None
+
+    def size(items):
+        return (
+            token_counter.count_messages(items) if token_mode else _messages_size(items)
+        )
+
+    limit = budget.max_tokens if token_mode else effective_max_chars
+    recent_limit = (
+        (budget.recent_window_tokens or max(1, (budget.max_tokens or 0) // 2))
+        if token_mode
+        else budget.recent_window_chars
+    )
+    result_limit = (
+        (budget.max_tool_result_tokens or 700)
+        if token_mode
+        else _COMPACTED_TOOL_RESULT_CHARS
+    )
+
+    def compact(pair):
+        return (
+            _compact_pair(
+                *pair, token_counter=token_counter, tool_limit_tokens=result_limit
+            )
+            if token_mode
+            else _compact_pair(*pair)
+        )
+
+    if len(messages) <= budget.max_messages and size(messages) <= limit:
         return messages
 
     # O loop de tools sempre anexa pares ao final; tudo antes do primeiro par
@@ -624,32 +760,32 @@ def _prune_tool_loop_messages(
     def _over_budget(candidate_messages: list[dict]) -> bool:
         return (
             len(candidate_messages) > budget.max_messages
-            or _messages_size(candidate_messages) > effective_max_chars
+            or size(candidate_messages) > limit
         )
 
-    # Fase 1: compacta pares fora da janela recente (medida em caracteres),
+    # Fase 1: compacta pares fora da janela recente (na unidade do orçamento),
     # garantindo os _MIN_RECENT_PAIRS_FULL pares mais novos sempre integrais.
     keep_full_from = 0
     cumulative = 0
     for index in range(len(pairs) - 1, -1, -1):
         assistant, tools = pairs[index]
-        pair_chars = _messages_size([assistant, *tools])
+        pair_size = size([assistant, *tools])
         if (
-            cumulative + pair_chars > budget.recent_window_chars
+            cumulative + pair_size > recent_limit
             and index < len(pairs) - _MIN_RECENT_PAIRS_FULL
         ):
             keep_full_from = index + 1
             break
-        cumulative += pair_chars
+        cumulative += pair_size
     for index in range(keep_full_from):
-        pairs[index] = _compact_pair(*pairs[index])
+        pairs[index] = compact(pairs[index])
 
     # Fase 2: remove pares mais antigos (registrando no ledger) até caber.
     # Um par ainda integral é compactado antes de ser candidato à remoção.
     result = _rebuild()
     while _over_budget(result) and len(pairs) > 1:
         if keep_full_from == 0:
-            pairs[0] = _compact_pair(*pairs[0])
+            pairs[0] = compact(pairs[0])
             keep_full_from = 1
         else:
             dropped_assistant, _dropped_tools = pairs.pop(0)
@@ -660,14 +796,16 @@ def _prune_tool_loop_messages(
     # Fase 3: um único par excedente perde os resultados mais antigos, mas
     # mantém ao menos o mais recente mesmo que o orçamento continue estourado.
     if _over_budget(result) and pairs:
-        assistant, tools = _compact_pair(*pairs[0])
+        assistant, tools = compact(pairs[0])
         kept_tools: list[dict] = []
         for tool in reversed(tools):
             candidate_tools = [tool, *kept_tools]
             kept_ids = {t.get("tool_call_id") for t in candidate_tools}
             clean_assistant = dict(assistant)
             clean_assistant["tool_calls"] = [
-                call for call in assistant.get("tool_calls", []) if call.get("id") in kept_ids
+                call
+                for call in assistant.get("tool_calls", [])
+                if call.get("id") in kept_ids
             ]
             candidate_messages = list(prefix)
             if ledger_entries:
@@ -679,7 +817,9 @@ def _prune_tool_loop_messages(
         kept_ids = {t.get("tool_call_id") for t in kept_tools}
         clean_assistant = dict(assistant)
         clean_assistant["tool_calls"] = [
-            call for call in assistant.get("tool_calls", []) if call.get("id") in kept_ids
+            call
+            for call in assistant.get("tool_calls", [])
+            if call.get("id") in kept_ids
         ]
         pairs[0] = (clean_assistant, kept_tools)
         result = _rebuild()
@@ -693,8 +833,9 @@ def _prune_request_messages(
     *,
     context_window: int | None,
     context_reserve_tokens: int | None,
-    extra_chars: int = 0,
+    extra_tokens: int = 0,
     loop_budget: ToolLoopBudget | None = None,
+    token_counter: TokenCounter = DEFAULT_TOKEN_COUNTER,
 ) -> tuple[list[dict], bool]:
     """Roll old context only when the connection declares a context window.
 
@@ -703,13 +844,15 @@ def _prune_request_messages(
     compacted/removed while preserving system messages, the current user turn
     and assistant/tool structural invariants.
     """
-    char_budget = _context_char_budget(context_window, context_reserve_tokens)
-    if char_budget is None:
+    token_budget = _context_token_budget(context_window, context_reserve_tokens)
+    if token_budget is None:
         return list(messages), True
 
-    message_budget = max(0, char_budget - _tools_size(tools) - max(0, int(extra_chars)))
+    message_budget = max(
+        0, token_budget - token_counter.count_tools(tools) - max(0, int(extra_tokens))
+    )
     pruned = _clean_message_sequence(messages)
-    if _messages_size(pruned) <= message_budget:
+    if token_counter.count_messages(pruned) <= message_budget:
         return pruned, True
 
     current_user = next(
@@ -731,9 +874,12 @@ def _prune_request_messages(
         return False
 
     # Prefer forgetting old conversation over recent discoveries from tools.
-    while _messages_size(pruned) > message_budget and _drop_oldest_plain_message():
+    while (
+        token_counter.count_messages(pruned) > message_budget
+        and _drop_oldest_plain_message()
+    ):
         pass
-    if _messages_size(pruned) <= message_budget:
+    if token_counter.count_messages(pruned) <= message_budget:
         return pruned, True
 
     # Once plain history has rolled out, compact/drop the oldest complete tool
@@ -741,15 +887,18 @@ def _prune_request_messages(
     pruned = _prune_tool_loop_messages(
         pruned,
         loop_budget,
-        max_chars=message_budget,
+        max_chars=loop_budget.max_chars
+        if loop_budget is not None
+        else _MAX_TOOL_LOOP_CHARS,
+        token_counter=token_counter,
     )
-    if _messages_size(pruned) <= message_budget:
+    if token_counter.count_messages(pruned) <= message_budget:
         return pruned, True
 
     # Tool compaction may create a bounded ledger. If even that does not fit,
     # the ledger is older context and may roll out too; the current user turn
     # remains protected by identity.
-    while _messages_size(pruned) > message_budget:
+    while token_counter.count_messages(pruned) > message_budget:
         removable_index = next(
             (
                 index
@@ -764,7 +913,7 @@ def _prune_request_messages(
             break
         pruned.pop(removable_index)
 
-    return pruned, _messages_size(pruned) <= message_budget
+    return pruned, token_counter.count_messages(pruned) <= message_budget
 
 
 def _clean_message_sequence(messages: list[dict]) -> list[dict]:
@@ -798,7 +947,9 @@ def _clean_message_sequence(messages: list[dict]) -> list[dict]:
                     tool_results.append(tool_msg)
                 index += 1
             result_ids = {result.get("tool_call_id") for result in tool_results}
-            matched_calls = [call for call in tool_calls if call.get("id") in result_ids]
+            matched_calls = [
+                call for call in tool_calls if call.get("id") in result_ids
+            ]
             if matched_calls:
                 clean_assistant = dict(msg)
                 clean_assistant["tool_calls"] = matched_calls
@@ -814,9 +965,9 @@ def _clean_message_sequence(messages: list[dict]) -> list[dict]:
     return cleaned
 
 
-
 class _SecretStr:
     """Máscara string sensível em repr/logs."""
+
     def __init__(self, value: str) -> None:
         self._value = value
 
@@ -873,15 +1024,16 @@ class ToolCallingDriver:
         loop_budget: ToolLoopBudget | None = None,
         context_window: int | None = None,
         context_reserve_tokens: int | None = None,
+        token_counter: TokenCounter | None = None,
     ) -> None:
         """Inicializa o harness sem criar cliente de um provedor específico.
         extra_body: dicionário opcional mesclado no corpo da requisição (ex: {"thinking": {"type": "enabled"}}).
         max_connections: limite de chamadas concorrentes ao backend (padrão: 4).
         max_model_requests: orçamento de requests por execução; None preserva
             o limite histórico associado a tool_use_reliability.
-        loop_budget: orçamentos do harness de contexto do loop de tools; None
-            usa os defaults de ToolLoopBudget. Drivers de modelos com janela
-            grande devem passar valores proporcionais à janela real."""
+        loop_budget: orçamentos explícitos do loop de tools. Quando omitidos,
+            são escalados conforme context_window; sem janela declarada,
+            preservam os defaults de ToolLoopBudget."""
         self._semaphore = _backend_semaphore(base_url, api_key, max_connections)
         self.model = model
         self._api_key = _SecretStr(api_key)
@@ -904,17 +1056,36 @@ class ToolCallingDriver:
             else default_request_budget
         )
         self.extra_body = dict(extra_body) if extra_body else None
-        self._loop_budget = loop_budget or ToolLoopBudget()
         try:
-            normalized_context_window = int(context_window) if context_window is not None else None
+            normalized_context_window = (
+                int(context_window) if context_window is not None else None
+            )
         except (TypeError, ValueError):
             normalized_context_window = None
-        self.context_window = normalized_context_window if normalized_context_window and normalized_context_window > 0 else None
+        self.context_window = (
+            normalized_context_window
+            if normalized_context_window and normalized_context_window > 0
+            else None
+        )
         try:
-            normalized_output_tokens = int(context_reserve_tokens) if context_reserve_tokens is not None else None
+            normalized_output_tokens = (
+                int(context_reserve_tokens)
+                if context_reserve_tokens is not None
+                else None
+            )
         except (TypeError, ValueError):
             normalized_output_tokens = None
-        self.context_reserve_tokens = normalized_output_tokens if normalized_output_tokens and normalized_output_tokens > 0 else None
+        self.context_reserve_tokens = (
+            normalized_output_tokens
+            if normalized_output_tokens and normalized_output_tokens > 0
+            else None
+        )
+        self._token_counter = token_counter or DEFAULT_TOKEN_COUNTER
+        self._loop_budget = _context_scaled_loop_budget(
+            self.context_window,
+            self.context_reserve_tokens,
+            loop_budget,
+        )
 
     def _build_messages_from_prompt(self, prompt: PromptText) -> list[dict]:
         """Converte o prompt preservando os papéis reais da conversa recente."""
@@ -985,7 +1156,11 @@ class ToolCallingDriver:
             )
             decision = checker(call)
         except Exception as exc:
-            _logger.debug("_tool_call_is_parallel_safe: checker falhou para %s: %s", tc.get("name"), exc)
+            _logger.debug(
+                "_tool_call_is_parallel_safe: checker falhou para %s: %s",
+                tc.get("name"),
+                exc,
+            )
             return False
         # Contrato booleano e fail-closed: só ``True`` habilita concorrência.
         if decision is not True:
@@ -999,7 +1174,9 @@ class ToolCallingDriver:
                 if approval_checker(call) is True:
                     return False
             except Exception as exc:
-                _logger.debug("would_require_approval falhou para %s: %s", call.name, exc)
+                _logger.debug(
+                    "would_require_approval falhou para %s: %s", call.name, exc
+                )
                 return False
         return True
 
@@ -1106,7 +1283,9 @@ class ToolCallingDriver:
             approval_scope = scope_getter()
         approval_cancel_event = cancel_event
         cancel_getter = getattr(
-            tool_executor, "get_thread_approval_cancel_event", None,
+            tool_executor,
+            "get_thread_approval_cancel_event",
+            None,
         )
         if callable(cancel_getter):
             bound_cancel_event = cancel_getter()
@@ -1117,7 +1296,9 @@ class ToolCallingDriver:
             results[index] = result
             _logger.info(
                 "OpenAICompatDriver: tool=%s ok=%s hop=%d",
-                tool_calls[index]["name"], result.ok, hop,
+                tool_calls[index]["name"],
+                result.ok,
+                hop,
             )
             if on_tool_result is not None:
                 on_tool_result(result)
@@ -1144,24 +1325,23 @@ class ToolCallingDriver:
                     approval_scope=approval_scope,
                     approval_cancel_event=approval_cancel_event,
                 )
-                if result is None or (cancel_event is not None and cancel_event.is_set()):
+                if result is None or (
+                    cancel_event is not None and cancel_event.is_set()
+                ):
                     return None
                 publish(index, result)
                 index += 1
                 continue
 
             group_end = index + 1
-            while (
-                group_end < len(tool_calls)
-                and self._tool_call_is_parallel_safe(
-                    tool_executor, tool_calls[group_end],
-                )
+            while group_end < len(tool_calls) and self._tool_call_is_parallel_safe(
+                tool_executor,
+                tool_calls[group_end],
             ):
                 group_end += 1
             group_indexes = list(range(index, group_end))
             executable_count = sum(
-                tool_calls[item].get("argument_error") is None
-                for item in group_indexes
+                tool_calls[item].get("argument_error") is None for item in group_indexes
             )
             # Só um lote com duas ou mais calls executáveis consulta o limite;
             # calls inválidas são seguras por construção e não tocam o executor.
@@ -1202,13 +1382,17 @@ class ToolCallingDriver:
                     tc = tool_calls[item]
                     if tc.get("argument_error") is None:
                         on_tool_call(
-                            tc["name"], tc["arguments"], tool_call_id=tc["id"],
+                            tc["name"],
+                            tc["arguments"],
+                            tool_call_id=tc["id"],
                         )
 
             workers = min(max_workers, executable_count)
             _logger.debug(
                 "OpenAICompatDriver: parallel tool batch size=%d workers=%d hop=%d",
-                len(group_indexes), workers, hop,
+                len(group_indexes),
+                workers,
+                hop,
             )
             with concurrent.futures.ThreadPoolExecutor(
                 max_workers=workers,
@@ -1261,21 +1445,21 @@ class ToolCallingDriver:
         return [result for result in results if result is not None]
 
     def run(
-            self,
-            prompt: PromptText,
-            tool_executor=None,
-            agent_name: str | None = None,
-            parent_agent: str | None = None,
-            run_id: str | None = None,
-            on_tool_call=None,
-            on_tool_result=None,
-            on_tool_abort=None,
-            on_text_chunk=None,
-            progress_callback=None,
-            quiet=False,
-            cancel_event=None,
-            begin_tool_execution=None,
-            end_tool_execution=None,
+        self,
+        prompt: PromptText,
+        tool_executor=None,
+        agent_name: str | None = None,
+        parent_agent: str | None = None,
+        run_id: str | None = None,
+        on_tool_call=None,
+        on_tool_result=None,
+        on_tool_abort=None,
+        on_text_chunk=None,
+        progress_callback=None,
+        quiet=False,
+        cancel_event=None,
+        begin_tool_execution=None,
+        end_tool_execution=None,
     ) -> Optional[str]:
         """
         Executa o agente com o prompt dado tratando o loop de tool calling internamente.
@@ -1319,9 +1503,7 @@ class ToolCallingDriver:
             # Reserva um request final sem tools para que o modelo possa responder
             # quando o runtime encerrar a disponibilidade de ferramentas.
             tool_request_limit = (
-                min(max_tool_hops, max(self.max_model_requests - 1, 0))
-                if tools
-                else 0
+                min(max_tool_hops, max(self.max_model_requests - 1, 0)) if tools else 0
             )
             tool_system_message = None
             if tools:
@@ -1334,10 +1516,14 @@ class ToolCallingDriver:
                 config = getattr(tool_executor, "config", None)
                 workspace = getattr(config, "workspace", None)
                 workspace_root = workspace.cwd if workspace is not None else None
-                shell_allowlist = getattr(getattr(tool_executor, "config", None), "shell_allowlist", None)
+                shell_allowlist = getattr(
+                    getattr(tool_executor, "config", None), "shell_allowlist", None
+                )
                 tool_system_message = {
                     "role": "system",
-                    "content": _build_tool_system_prompt(tool_names, workspace_root, shell_allowlist),
+                    "content": _build_tool_system_prompt(
+                        tool_names, workspace_root, shell_allowlist
+                    ),
                 }
                 messages.append(tool_system_message)
             messages.extend(self._build_messages_from_prompt(prompt))
@@ -1347,7 +1533,9 @@ class ToolCallingDriver:
 
             last_invalid_signature: tuple[str, str, str] | None = None
             consecutive_invalid_signature_count = 0
-            max_consecutive_invalid_signatures = get_invalid_tool_loop_threshold(self.tool_use_reliability)
+            max_consecutive_invalid_signatures = get_invalid_tool_loop_threshold(
+                self.tool_use_reliability
+            )
 
             try:
                 for hop in range(tool_request_limit + 1):
@@ -1358,7 +1546,9 @@ class ToolCallingDriver:
                     if final_without_tools:
                         request_tools = []
                     elif deferral_enabled:
-                        request_tools = build_exposed_schemas(tools, enabled_deferred_tools)
+                        request_tools = build_exposed_schemas(
+                            tools, enabled_deferred_tools
+                        )
                     else:
                         request_tools = tools
 
@@ -1400,8 +1590,13 @@ class ToolCallingDriver:
                         request_tools,
                         context_window=self.context_window,
                         context_reserve_tokens=self.context_reserve_tokens,
-                        extra_chars=_message_size(guidance_message) if guidance_message else 0,
+                        extra_tokens=(
+                            self._token_counter.count_messages([guidance_message])
+                            if guidance_message
+                            else 0
+                        ),
                         loop_budget=self._loop_budget,
+                        token_counter=self._token_counter,
                     )
                     if fits_context and guidance_message is not None:
                         request_messages = [guidance_message, *request_messages]
@@ -1422,7 +1617,9 @@ class ToolCallingDriver:
                             on_text_chunk=on_text_chunk,
                         )
                     except Exception as exc:
-                        _logger.error("OpenAICompatDriver: API error on hop %d: %s", hop, exc)
+                        _logger.error(
+                            "OpenAICompatDriver: API error on hop %d: %s", hop, exc
+                        )
                         if isinstance(exc, (FatalAPIError, TransientAPIError)):
                             raise
                         categorization = _categorize_api_exception(exc)
@@ -1471,7 +1668,10 @@ class ToolCallingDriver:
                         _logger.warning(
                             "OpenAICompatDriver: backend returned tool calls after tools were disabled"
                         )
-                        return response_text or "A execução de ferramentas foi encerrada pelo runtime."
+                        return (
+                            response_text
+                            or "A execução de ferramentas foi encerrada pelo runtime."
+                        )
 
                     # Adiciona turno do assistente com os tool calls
                     assistant_msg: dict = {
@@ -1525,7 +1725,11 @@ class ToolCallingDriver:
                             enabled_deferred_tools.update(
                                 str(name) for name in newly_enabled
                             )
-                        payload = result.to_prompt_payload(self._loop_budget.max_tool_result_chars)
+                        payload = result.to_prompt_payload(
+                            self._loop_budget.max_tool_result_chars,
+                            max_tokens=self._loop_budget.max_tool_result_tokens,
+                            token_counter=self._token_counter,
+                        )
                         signature = (tc["name"], _canonical_call_arguments(tc))
                         previous_hop = executed_call_hops.get(signature)
                         if previous_hop is not None:
@@ -1535,11 +1739,13 @@ class ToolCallingDriver:
                                 "novo; aproveite o que já observou."
                             )
                         executed_call_hops[signature] = hop
-                        messages.append({
-                            "role": "tool",
-                            "tool_call_id": tc["id"],
-                            "content": json.dumps(payload, ensure_ascii=False),
-                        })
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tc["id"],
+                                "content": json.dumps(payload, ensure_ascii=False),
+                            }
+                        )
                         if self._is_invalid_tool_result(result):
                             saw_invalid_result = True
                             invalid_signature = _invalid_tool_signature(result)
@@ -1548,7 +1754,10 @@ class ToolCallingDriver:
                             else:
                                 last_invalid_signature = invalid_signature
                                 consecutive_invalid_signature_count = 1
-                            if consecutive_invalid_signature_count >= max_consecutive_invalid_signatures:
+                            if (
+                                consecutive_invalid_signature_count
+                                >= max_consecutive_invalid_signatures
+                            ):
                                 _logger.warning(
                                     "OpenAICompatDriver: repeated invalid tool error_type=%s tool=%s hop=%d count=%d/%d",
                                     result.error_type,
@@ -1565,7 +1774,9 @@ class ToolCallingDriver:
                         if on_tool_abort is not None:
                             on_tool_abort("invalid_tool_loop")
                         return "Falha: loop de ferramenta inválida detectado."
-                    messages = _prune_tool_loop_messages(messages, self._loop_budget)
+                    messages = _prune_tool_loop_messages(
+                        messages, self._loop_budget, token_counter=self._token_counter
+                    )
 
                 return None
             finally:
@@ -1589,7 +1800,13 @@ class ToolCallingDriver:
         """Indica se o resultado representa uso de ferramenta fora do contrato conhecido."""
         return (not result.ok) and result.error_type in {"policy", "validation"}
 
-    def _chat(self, messages: list[dict], tools: list[dict], cancel_event=None, on_text_chunk=None) -> tuple[str, list[dict]]:
+    def _chat(
+        self,
+        messages: list[dict],
+        tools: list[dict],
+        cancel_event=None,
+        on_text_chunk=None,
+    ) -> tuple[str, list[dict]]:
         """Executa um request ao backend respeitando limite e cancelamento."""
         if not _acquire_semaphore_cancelable(self._semaphore, cancel_event):
             return "", []
@@ -1644,7 +1861,11 @@ class ToolCallingDriver:
                 result.data.setdefault("tool_call_id", tc["id"])
             return result
         except Exception as exc:
-            _logger.error("OpenAICompatDriver: tool execution failed for '%s': %s", tc["name"], exc)
+            _logger.error(
+                "OpenAICompatDriver: tool execution failed for '%s': %s",
+                tc["name"],
+                exc,
+            )
             return ToolResult(
                 ok=False,
                 tool_name=tc["name"],
@@ -1730,10 +1951,12 @@ class OpenAICompatDriver(ToolCallingDriver):
             "stream": True,
         }
         if tools:
-            request_kwargs.update({
-                "tools": tools,
-                "tool_choice": "auto",
-            })
+            request_kwargs.update(
+                {
+                    "tools": tools,
+                    "tool_choice": "auto",
+                }
+            )
         if self.extra_body:
             request_kwargs["extra_body"] = self.extra_body
 
@@ -1751,16 +1974,17 @@ class OpenAICompatDriver(ToolCallingDriver):
 
                 delta = chunk.choices[0].delta
                 content = getattr(delta, "content", None)
-                reasoning = (
-                    getattr(delta, "reasoning", None)
-                    or getattr(delta, "reasoning_content", None)
+                reasoning = getattr(delta, "reasoning", None) or getattr(
+                    delta, "reasoning_content", None
                 )
                 diff = normalize_stream_diff(getattr(delta, "diff", None))
                 tool_call_deltas = getattr(delta, "tool_calls", None) or []
 
                 if reasoning:
                     if on_text_chunk is not None:
-                        piece = f"<think>{reasoning}" if not reasoning_open else reasoning
+                        piece = (
+                            f"<think>{reasoning}" if not reasoning_open else reasoning
+                        )
                         on_text_chunk(piece)
                     reasoning_open = True
 
@@ -1797,10 +2021,7 @@ class OpenAICompatDriver(ToolCallingDriver):
                         if name:
                             if not acc["name"]:
                                 acc["name"] = name
-                            elif (
-                                name != acc["name"]
-                                and not acc["name"].endswith(name)
-                            ):
+                            elif name != acc["name"] and not acc["name"].endswith(name):
                                 acc["name"] += name
                         arguments = getattr(function, "arguments", None)
                         if arguments:
@@ -1823,12 +2044,14 @@ class OpenAICompatDriver(ToolCallingDriver):
                 raw["name"],
                 raw_arguments,
             )
-            tool_calls.append({
-                "id": raw["id"] or f"call_{index}",
-                "name": raw["name"],
-                "arguments": arguments,
-                "raw_arguments": raw_arguments,
-                "argument_error": argument_error,
-            })
+            tool_calls.append(
+                {
+                    "id": raw["id"] or f"call_{index}",
+                    "name": raw["name"],
+                    "arguments": arguments,
+                    "raw_arguments": raw_arguments,
+                    "argument_error": argument_error,
+                }
+            )
 
         return text.strip(), tool_calls

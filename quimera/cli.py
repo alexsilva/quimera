@@ -29,7 +29,7 @@ from .profiles.base import (
     set_connection,
 )
 from . import themes as _themes
-from .app import QuimeraApp
+from .app.core import QuimeraApp
 from .ui.textual import TextualUiBridge, run_textual_quimera_app
 from .app.headless import HeadlessResult, run_headless_prompt
 from .app.simple_input_gate import SimpleInputGate

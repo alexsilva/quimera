@@ -2,6 +2,7 @@
 
 import sys  # noqa: F401
 from pathlib import Path
+from typing import Any
 
 from .bootstrap import AppAssembler, AppOptions
 from .bootstrap.wiring import normalize_agent_name  # noqa: F401
@@ -19,24 +20,30 @@ from ..workspace import Workspace
 
 class QuimeraApp(CoreFacadeMixin):
     """Orquestra comandos locais, roteamento entre agentes e ciclo da sessão."""
+
+    # Construído pelo AppAssembler; declarado aqui para expor a API do objeto
+    # sem depender de getattr dinâmico no pacote quimera.app.
+    tool_executor: Any
+
     _SESSION_LOG_DISPLAY_MAX_CHARS = 96
 
-    def __init__(self,
-                 cwd: Path,
-                 debug: bool = False,
-                 history_window: int | None = None,
-                 agents: list | None = None,
-                 threads: int = 1,
-                 idle_timeout_seconds: int | None = None,
-                 visibility: Visibility = Visibility.SUMMARY,
-                 theme: str | None = None,
-                 workspace: Workspace | None = None,
-                 auto_approve_mutations: bool = False,
-                 profile_registry: ProfileRegistry | None = None,
-                 renderer_override=None,
-                 input_gate_factory=None,
-                 session_mode: str = "interactive",
-                 ):
+    def __init__(
+        self,
+        cwd: Path,
+        debug: bool = False,
+        history_window: int | None = None,
+        agents: list | None = None,
+        threads: int = 1,
+        idle_timeout_seconds: int | None = None,
+        visibility: Visibility = Visibility.SUMMARY,
+        theme: str | None = None,
+        workspace: Workspace | None = None,
+        auto_approve_mutations: bool = False,
+        profile_registry: ProfileRegistry | None = None,
+        renderer_override=None,
+        input_gate_factory=None,
+        session_mode: str = "interactive",
+    ):
         """Inicializa uma instância de QuimeraApp montando os bundles via `AppAssembler`."""
         workspace = workspace or Workspace(cwd)
         session_paths = SessionPaths(workspace)

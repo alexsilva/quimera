@@ -32,9 +32,12 @@ def _parse_iso(value: str | None) -> datetime | None:
     if not value:
         return None
     try:
-        return datetime.fromisoformat(value)
-    except ValueError:
+        parsed = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
         return None
+    # Arquivos legados podem conter timestamps sem timezone. Interprete-os
+    # como UTC, evitando comparar datetime naive com o relógio UTC do store.
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,7 +156,7 @@ class WorkspaceMemoryStore:
                 now=now,
             )
             if changed:
-                self._write_data(data)
+                self._persist_prune(data, now)
             revision = int(data.get("revision", 0))
         return {"revision": revision, "entries": entries}
 
@@ -211,7 +214,9 @@ class WorkspaceMemoryStore:
         """Lista namespaces ativos e contagem de chaves."""
         now = _utc_now()
         with self._exclusive_session() as data:
-            self._prune_expired(data, now)
+            changed = self._prune_expired(data, now)
+            if changed:
+                self._persist_prune(data, now)
             entries = data.get("entries", {})
             namespaces = []
             if isinstance(entries, dict):
@@ -227,6 +232,12 @@ class WorkspaceMemoryStore:
                     )
             revision = int(data.get("revision", 0))
         return {"revision": revision, "namespaces": namespaces}
+
+    def _persist_prune(self, data: dict[str, Any], now: datetime) -> None:
+        """Registra a limpeza de entradas como uma mutação versionada."""
+        data["revision"] = int(data.get("revision", 0)) + 1
+        data["updated_at"] = _isoformat(now)
+        self._write_data(data)
 
     def _read_data(self) -> dict[str, Any]:
         if not self._memory_file.exists():
@@ -341,7 +352,9 @@ class WorkspaceMemoryStore:
             if not namespace_entries:
                 empty_namespaces.append(namespace_name)
         for namespace_name in empty_namespaces:
-            entries.pop(namespace_name, None)
+            if namespace_name in entries:
+                entries.pop(namespace_name, None)
+                changed = True
         return changed
 
     @staticmethod

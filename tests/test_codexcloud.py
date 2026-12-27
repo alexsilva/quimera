@@ -2,6 +2,7 @@
 
 Nenhum teste faz chamada de rede real: HTTP é simulado com httpx.MockTransport.
 """
+
 from __future__ import annotations
 
 import base64
@@ -28,7 +29,6 @@ from quimera.runtime.drivers.codexcloud import (
 )
 from quimera.runtime.drivers.openai_compat import (
     FatalAPIError,
-    ToolLoopBudget,
     TransientAPIError,
     _categorize_api_exception,
 )
@@ -38,8 +38,10 @@ from quimera.runtime.drivers.openai_compat import (
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _fake_jwt(exp: float) -> str:
     """Gera um JWT não assinado com claim exp."""
+
     def _b64(data: dict) -> str:
         raw = json.dumps(data).encode("utf-8")
         return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
@@ -47,7 +49,9 @@ def _fake_jwt(exp: float) -> str:
     return f"{_b64({'alg': 'none'})}.{_b64({'exp': exp})}.sig"
 
 
-def _write_auth_file(tmp_path, access_token, refresh_token="refresh-1", account_id="acc-1"):
+def _write_auth_file(
+    tmp_path, access_token, refresh_token="refresh-1", account_id="acc-1"
+):
     auth = {
         "auth_mode": "chatgpt",
         "OPENAI_API_KEY": None,
@@ -95,6 +99,7 @@ def _make_driver(handler, auth=None, extra_body=None) -> CodexCloudDriver:
 # CodexCloudAuth
 # ---------------------------------------------------------------------------
 
+
 def test_auth_returns_valid_token_without_refresh(tmp_path):
     token = _fake_jwt(time.time() + 3600)
     _write_auth_file(tmp_path, token)
@@ -115,11 +120,14 @@ def test_auth_refreshes_expired_token_and_persists(tmp_path, monkeypatch):
 
     def handler(request):
         requests_seen.append(json.loads(request.content))
-        return httpx.Response(200, json={
-            "access_token": fresh,
-            "id_token": "id-2",
-            "refresh_token": "refresh-new",
-        })
+        return httpx.Response(
+            200,
+            json={
+                "access_token": fresh,
+                "id_token": "id-2",
+                "refresh_token": "refresh-new",
+            },
+        )
 
     auth = CodexCloudAuth(
         codex_home=tmp_path,
@@ -236,9 +244,12 @@ def test_auth_rejects_api_key_only_login(tmp_path):
 # Conversão chat -> Responses
 # ---------------------------------------------------------------------------
 
+
 def test_build_responses_payload_maps_roles_and_tools():
     driver = _make_driver(lambda request: httpx.Response(500))
-    driver._remember_reasoning("call-1", [{"type": "reasoning", "id": "rs-1", "summary": []}])
+    driver._remember_reasoning(
+        "call-1", [{"type": "reasoning", "id": "rs-1", "summary": []}]
+    )
     messages = [
         {"role": "system", "content": "regra 1"},
         {"role": "system", "content": "regra 2"},
@@ -246,38 +257,53 @@ def test_build_responses_payload_maps_roles_and_tools():
         {
             "role": "assistant",
             "content": "vou ler o arquivo",
-            "tool_calls": [{
-                "id": "call-1",
-                "type": "function",
-                "function": {"name": "read_file", "arguments": '{"path": "a.txt"}'},
-            }],
+            "tool_calls": [
+                {
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": '{"path": "a.txt"}'},
+                }
+            ],
         },
         {"role": "tool", "tool_call_id": "call-1", "content": '{"ok": true}'},
     ]
-    tools = [{"type": "function", "function": {
-        "name": "read_file", "description": "lê", "parameters": {"type": "object"},
-    }}]
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "read_file",
+                "description": "lê",
+                "parameters": {"type": "object"},
+            },
+        }
+    ]
 
     body = driver._build_responses_payload(messages, tools)
 
     assert body["model"] == "gpt-5.5"
-    assert body["instructions"] == (
-        "regra 1\n\nregra 2\n\n" + PREAMBLE_INSTRUCTIONS
-    )
+    assert body["instructions"] == ("regra 1\n\nregra 2\n\n" + PREAMBLE_INSTRUCTIONS)
     assert body["store"] is False and body["stream"] is True
     assert body["parallel_tool_calls"] is True
     types = [item["type"] for item in body["input"]]
-    assert types == ["message", "message", "reasoning", "function_call", "function_call_output"]
+    assert types == [
+        "message",
+        "message",
+        "reasoning",
+        "function_call",
+        "function_call_output",
+    ]
     function_call = body["input"][3]
     assert function_call["call_id"] == "call-1"
     assert function_call["name"] == "read_file"
-    assert body["tools"] == [{
-        "type": "function",
-        "name": "read_file",
-        "description": "lê",
-        "parameters": {"type": "object"},
-        "strict": False,
-    }]
+    assert body["tools"] == [
+        {
+            "type": "function",
+            "name": "read_file",
+            "description": "lê",
+            "parameters": {"type": "object"},
+            "strict": False,
+        }
+    ]
     driver.close()
 
 
@@ -292,20 +318,24 @@ def test_codexcloud_driver_restores_structured_history_roles():
     driver = _make_driver(lambda request: httpx.Response(500))
     prompt = PromptText(
         '<header title="Identificação">\n'
-        'Você é codexcloud-gpt-5-6.\nUsuário humano: ALEX\n'
-        '</header>\n'
+        "Você é codexcloud-gpt-5-6.\nUsuário humano: ALEX\n"
+        "</header>\n"
         '<recent_conversation title="Conversa recente">\n'
-        '[ALEX]: pedido anterior\n'
-        '[CODEXCLOUD-GPT-5-6]: resposta anterior\n'
-        '[CLAUDE-SONNET]: observação de outro agente\n'
-        '</recent_conversation>\n'
+        "[ALEX]: pedido anterior\n"
+        "[CODEXCLOUD-GPT-5-6]: resposta anterior\n"
+        "[CLAUDE-SONNET]: observação de outro agente\n"
+        "</recent_conversation>\n"
         '<current_turn title="Pedido atual de ALEX">continue</current_turn>'
     )
 
     messages = driver._build_messages_from_prompt(prompt)
 
     assert [message["role"] for message in messages] == [
-        "system", "user", "assistant", "user", "user",
+        "system",
+        "user",
+        "assistant",
+        "user",
+        "user",
     ]
     assert messages[2]["content"] == "resposta anterior"
     assert messages[3]["content"] == "[CLAUDE-SONNET]: observação de outro agente"
@@ -316,8 +346,9 @@ def test_codexcloud_driver_restores_structured_history_roles():
 def test_codexcloud_uses_long_context_loop_budget():
     driver = _make_driver(lambda request: httpx.Response(500))
     assert driver._loop_budget == CODEX_LOOP_BUDGET
-    assert driver._loop_budget.max_chars > ToolLoopBudget().max_chars
-    assert driver._loop_budget.recent_window_chars > ToolLoopBudget().recent_window_chars
+    assert driver._loop_budget.max_tokens > 0
+    assert driver._loop_budget.recent_window_tokens > 0
+    assert driver._loop_budget.max_tool_result_tokens == 12_000
     driver.close()
 
 
@@ -326,13 +357,18 @@ def test_build_responses_payload_merges_extra_body_and_multimodal():
         lambda request: httpx.Response(500),
         extra_body={"reasoning": {"effort": "xhigh", "summary": "auto"}},
     )
-    messages = [{
-        "role": "user",
-        "content": [
-            {"type": "text", "text": "olha essa imagem"},
-            {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAA"}},
-        ],
-    }]
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "olha essa imagem"},
+                {
+                    "type": "image_url",
+                    "image_url": {"url": "data:image/png;base64,AAA"},
+                },
+            ],
+        }
+    ]
 
     body = driver._build_responses_payload(messages, [])
 
@@ -353,20 +389,26 @@ def test_chat_tools_to_responses_tools_ignores_malformed_entries():
 # Streaming SSE
 # ---------------------------------------------------------------------------
 
+
 def test_responses_turn_streams_text_and_reasoning():
     events = [
         {"type": "response.created"},
         {"type": "response.reasoning_summary_text.delta", "delta": "pensando"},
         {"type": "response.output_text.delta", "delta": "Olá"},
         {"type": "response.output_text.delta", "delta": ", mundo"},
-        {"type": "response.completed", "response": {"usage": {"input_tokens": 1, "output_tokens": 2}}},
+        {
+            "type": "response.completed",
+            "response": {"usage": {"input_tokens": 1, "output_tokens": 2}},
+        },
     ]
 
     def handler(request):
         assert request.headers["authorization"] == "Bearer token-abc"
         assert request.headers["chatgpt-account-id"] == "acc-xyz"
         assert request.url.path.endswith("/responses")
-        return httpx.Response(200, text=_sse(events), headers={"content-type": "text/event-stream"})
+        return httpx.Response(
+            200, text=_sse(events), headers={"content-type": "text/event-stream"}
+        )
 
     driver = _make_driver(handler)
     chunks: list[str] = []
@@ -386,13 +428,18 @@ def test_chat_forwards_tools_keyword_to_responses_turn():
     events = [
         {"type": "response.created"},
         {"type": "response.output_text.delta", "delta": "ok"},
-        {"type": "response.completed", "response": {"usage": {"input_tokens": 1, "output_tokens": 1}}},
+        {
+            "type": "response.completed",
+            "response": {"usage": {"input_tokens": 1, "output_tokens": 1}},
+        },
     ]
 
     def handler(request):
         body = json.loads(request.content)
         assert [tool["name"] for tool in body["tools"]] == ["ping"]
-        return httpx.Response(200, text=_sse(events), headers={"content-type": "text/event-stream"})
+        return httpx.Response(
+            200, text=_sse(events), headers={"content-type": "text/event-stream"}
+        )
 
     driver = _make_driver(handler)
     tools = [{"type": "function", "function": {"name": "ping", "parameters": {}}}]
@@ -413,18 +460,45 @@ def test_responses_turn_streams_commentary_as_thinking():
     """
     events = [
         {"type": "response.created"},
-        {"type": "response.output_item.added", "item": {
-            "type": "message", "phase": "commentary", "id": "msg-c1",
-        }},
-        {"type": "response.output_text.delta", "item_id": "msg-c1", "delta": "Vou listar"},
-        {"type": "response.output_text.delta", "item_id": "msg-c1", "delta": " os arquivos."},
-        {"type": "response.output_item.done", "item": {
-            "type": "message", "phase": "commentary", "id": "msg-c1",
-        }},
-        {"type": "response.output_item.added", "item": {
-            "type": "message", "phase": "final_answer", "id": "msg-f1",
-        }},
-        {"type": "response.output_text.delta", "item_id": "msg-f1", "delta": "São 3 arquivos."},
+        {
+            "type": "response.output_item.added",
+            "item": {
+                "type": "message",
+                "phase": "commentary",
+                "id": "msg-c1",
+            },
+        },
+        {
+            "type": "response.output_text.delta",
+            "item_id": "msg-c1",
+            "delta": "Vou listar",
+        },
+        {
+            "type": "response.output_text.delta",
+            "item_id": "msg-c1",
+            "delta": " os arquivos.",
+        },
+        {
+            "type": "response.output_item.done",
+            "item": {
+                "type": "message",
+                "phase": "commentary",
+                "id": "msg-c1",
+            },
+        },
+        {
+            "type": "response.output_item.added",
+            "item": {
+                "type": "message",
+                "phase": "final_answer",
+                "id": "msg-f1",
+            },
+        },
+        {
+            "type": "response.output_text.delta",
+            "item_id": "msg-f1",
+            "delta": "São 3 arquivos.",
+        },
         {"type": "response.completed", "response": {"usage": {}}},
     ]
     driver = _make_driver(lambda request: httpx.Response(200, text=_sse(events)))
@@ -436,24 +510,48 @@ def test_responses_turn_streams_commentary_as_thinking():
 
     assert text == "São 3 arquivos."
     assert tool_calls == []
-    assert chunks == ["<think>Vou listar", " os arquivos.", "</think>", "São 3 arquivos."]
+    assert chunks == [
+        "<think>Vou listar",
+        " os arquivos.",
+        "</think>",
+        "São 3 arquivos.",
+    ]
     driver.close()
 
 
 def test_responses_turn_closes_commentary_before_function_call():
     """Commentary seguido de function_call fecha o <think> na fronteira do item."""
     events = [
-        {"type": "response.output_item.added", "item": {
-            "type": "message", "phase": "commentary", "id": "msg-c1",
-        }},
-        {"type": "response.output_text.delta", "item_id": "msg-c1", "delta": "Consultando src."},
-        {"type": "response.output_item.done", "item": {
-            "type": "message", "phase": "commentary", "id": "msg-c1",
-        }},
-        {"type": "response.output_item.done", "item": {
-            "type": "function_call", "call_id": "call-1",
-            "name": "listar_arquivos", "arguments": '{"path": "src"}',
-        }},
+        {
+            "type": "response.output_item.added",
+            "item": {
+                "type": "message",
+                "phase": "commentary",
+                "id": "msg-c1",
+            },
+        },
+        {
+            "type": "response.output_text.delta",
+            "item_id": "msg-c1",
+            "delta": "Consultando src.",
+        },
+        {
+            "type": "response.output_item.done",
+            "item": {
+                "type": "message",
+                "phase": "commentary",
+                "id": "msg-c1",
+            },
+        },
+        {
+            "type": "response.output_item.done",
+            "item": {
+                "type": "function_call",
+                "call_id": "call-1",
+                "name": "listar_arquivos",
+                "arguments": '{"path": "src"}',
+            },
+        },
         {"type": "response.completed", "response": {"usage": {}}},
     ]
     driver = _make_driver(lambda request: httpx.Response(200, text=_sse(events)))
@@ -474,10 +572,15 @@ def test_responses_turn_collects_function_calls_and_reasoning_items():
     reasoning_item = {"type": "reasoning", "id": "rs-1", "encrypted_content": "enc"}
     events = [
         {"type": "response.output_item.done", "item": reasoning_item},
-        {"type": "response.output_item.done", "item": {
-            "type": "function_call", "call_id": "call-9",
-            "name": "read_file", "arguments": '{"path": "x"}',
-        }},
+        {
+            "type": "response.output_item.done",
+            "item": {
+                "type": "function_call",
+                "call_id": "call-9",
+                "name": "read_file",
+                "arguments": '{"path": "x"}',
+            },
+        },
         {"type": "response.completed", "response": {"usage": {}}},
     ]
     driver = _make_driver(lambda request: httpx.Response(200, text=_sse(events)))
@@ -504,17 +607,32 @@ def test_responses_turn_retains_full_reasoning_chain_per_function_call():
     reasoning_2 = {"type": "reasoning", "id": "rs-2", "encrypted_content": "enc-2"}
     events = [
         {"type": "response.output_item.done", "item": reasoning_1},
-        {"type": "response.output_item.added", "item": {
-            "type": "message", "phase": "commentary", "id": "msg-c1",
-        }},
-        {"type": "response.output_item.done", "item": {
-            "type": "message", "phase": "commentary", "id": "msg-c1",
-        }},
+        {
+            "type": "response.output_item.added",
+            "item": {
+                "type": "message",
+                "phase": "commentary",
+                "id": "msg-c1",
+            },
+        },
+        {
+            "type": "response.output_item.done",
+            "item": {
+                "type": "message",
+                "phase": "commentary",
+                "id": "msg-c1",
+            },
+        },
         {"type": "response.output_item.done", "item": reasoning_2},
-        {"type": "response.output_item.done", "item": {
-            "type": "function_call", "call_id": "call-1",
-            "name": "read_file", "arguments": '{"path": "x"}',
-        }},
+        {
+            "type": "response.output_item.done",
+            "item": {
+                "type": "function_call",
+                "call_id": "call-1",
+                "name": "read_file",
+                "arguments": '{"path": "x"}',
+            },
+        },
         {"type": "response.completed", "response": {"usage": {}}},
     ]
     driver = _make_driver(lambda request: httpx.Response(200, text=_sse(events)))
@@ -535,11 +653,13 @@ def test_build_responses_payload_replays_reasoning_chain_in_order():
         {
             "role": "assistant",
             "content": "",
-            "tool_calls": [{
-                "id": "call-1",
-                "type": "function",
-                "function": {"name": "read_file", "arguments": '{"path": "a.txt"}'},
-            }],
+            "tool_calls": [
+                {
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": '{"path": "a.txt"}'},
+                }
+            ],
         },
         {"role": "tool", "tool_call_id": "call-1", "content": '{"ok": true}'},
     ]
@@ -547,17 +667,25 @@ def test_build_responses_payload_replays_reasoning_chain_in_order():
     body = driver._build_responses_payload(messages, [])
 
     assert [item.get("id") or item["type"] for item in body["input"]] == [
-        "rs-1", "rs-2", "function_call", "function_call_output",
+        "rs-1",
+        "rs-2",
+        "function_call",
+        "function_call_output",
     ]
     driver.close()
 
 
 def test_responses_turn_reports_invalid_tool_arguments():
     events = [
-        {"type": "response.output_item.done", "item": {
-            "type": "function_call", "call_id": "call-1",
-            "name": "read_file", "arguments": "{invalid",
-        }},
+        {
+            "type": "response.output_item.done",
+            "item": {
+                "type": "function_call",
+                "call_id": "call-1",
+                "name": "read_file",
+                "arguments": "{invalid",
+            },
+        },
         {"type": "response.completed", "response": {"usage": {}}},
     ]
     driver = _make_driver(lambda request: httpx.Response(200, text=_sse(events)))
@@ -575,10 +703,15 @@ def test_responses_turn_retries_once_on_401_with_forced_refresh():
         attempts.append(1)
         if len(attempts) == 1:
             return httpx.Response(401, json={"detail": "expired"})
-        return httpx.Response(200, text=_sse([
-            {"type": "response.output_text.delta", "delta": "ok"},
-            {"type": "response.completed", "response": {"usage": {}}},
-        ]))
+        return httpx.Response(
+            200,
+            text=_sse(
+                [
+                    {"type": "response.output_text.delta", "delta": "ok"},
+                    {"type": "response.completed", "response": {"usage": {}}},
+                ]
+            ),
+        )
 
     auth = _FakeAuth()
     driver = _make_driver(handler, auth=auth)
@@ -591,9 +724,11 @@ def test_responses_turn_retries_once_on_401_with_forced_refresh():
 
 
 def test_responses_turn_maps_http_errors():
-    driver_429 = _make_driver(lambda request: httpx.Response(
-        429, headers={"retry-after": "7"}, text="slow down"
-    ))
+    driver_429 = _make_driver(
+        lambda request: httpx.Response(
+            429, headers={"retry-after": "7"}, text="slow down"
+        )
+    )
     with pytest.raises(TransientAPIError) as excinfo:
         driver_429._responses_turn([{"role": "user", "content": "oi"}], [])
     assert excinfo.value.rate_limited is True
@@ -632,10 +767,12 @@ def test_usage_limit_429_without_retry_after_uses_the_reset_in_the_body(padding)
 
 
 def test_responses_turn_response_failed_event_raises():
-    events = [{
-        "type": "response.failed",
-        "response": {"error": {"code": "server_error", "message": "explodiu"}},
-    }]
+    events = [
+        {
+            "type": "response.failed",
+            "response": {"error": {"code": "server_error", "message": "explodiu"}},
+        }
+    ]
     driver = _make_driver(lambda request: httpx.Response(200, text=_sse(events)))
     with pytest.raises(TransientAPIError, match="explodiu"):
         driver._responses_turn([{"role": "user", "content": "oi"}], [])
@@ -652,20 +789,24 @@ def test_responses_turn_rejects_stream_without_terminal_event():
 
 
 def test_responses_turn_maps_incomplete_and_error_events():
-    incomplete = [{
-        "type": "response.incomplete",
-        "response": {"incomplete_details": {"reason": "max_output_tokens"}},
-    }]
+    incomplete = [
+        {
+            "type": "response.incomplete",
+            "response": {"incomplete_details": {"reason": "max_output_tokens"}},
+        }
+    ]
     driver = _make_driver(lambda request: httpx.Response(200, text=_sse(incomplete)))
     with pytest.raises(FatalAPIError, match="max_output_tokens"):
         driver._responses_turn([{"role": "user", "content": "oi"}], [])
     driver.close()
 
-    stream_error = [{
-        "type": "error",
-        "code": "server_error",
-        "message": "temporariamente indisponível",
-    }]
+    stream_error = [
+        {
+            "type": "error",
+            "code": "server_error",
+            "message": "temporariamente indisponível",
+        }
+    ]
     driver = _make_driver(lambda request: httpx.Response(200, text=_sse(stream_error)))
     with pytest.raises(TransientAPIError, match="temporariamente indisponível"):
         driver._responses_turn([{"role": "user", "content": "oi"}], [])
@@ -692,6 +833,7 @@ def test_categorize_passes_through_precategorized_errors():
 # ---------------------------------------------------------------------------
 # Profile
 # ---------------------------------------------------------------------------
+
 
 def test_codexcloud_profile_registered_with_api_driver():
     profile = profiles.get("codexcloud")
@@ -752,7 +894,9 @@ def test_codex_config_defaults_reads_codex_config(monkeypatch, tmp_path):
     (codex_dir / "config.toml").write_text(
         'model = "gpt-6"\nmodel_reasoning_effort = "xhigh"\n', encoding="utf-8"
     )
-    monkeypatch.setattr("quimera.profiles.codexcloud.Path.home", lambda: codex_dir.parent)
+    monkeypatch.setattr(
+        "quimera.profiles.codexcloud.Path.home", lambda: codex_dir.parent
+    )
     _codex_config_defaults.cache_clear()
     try:
         model, effort = _codex_config_defaults()

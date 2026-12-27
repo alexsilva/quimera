@@ -16,7 +16,7 @@ from unittest.mock import MagicMock, Mock, call, patch
 import quimera.app as app_module
 import quimera.profiles as profiles
 from quimera.agents import AgentClient
-from quimera.app import QuimeraApp
+from quimera.app.core import QuimeraApp
 from quimera.app.chat_round import ChatRoundOrchestrator
 from quimera.app.agent_pool import AgentPool
 from quimera.app.core import TurnManager, normalize_agent_name

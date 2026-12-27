@@ -2,6 +2,7 @@
 Testes para o driver OpenAI-compatible (Ollama/Qwen e afins).
 O cliente OpenAI é sempre mockado — não há chamada de rede real.
 """
+
 from __future__ import annotations
 
 import json
@@ -14,25 +15,29 @@ from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
-from quimera.domain.agent_run_scope import AgentRunScope, bind_agent_run_scope, current_agent_run_scope
+from quimera.domain.agent_run_scope import (
+    AgentRunScope,
+    bind_agent_run_scope,
+    current_agent_run_scope,
+)
 from quimera.runtime.drivers import openai_compat as openai_compat_module
 from quimera.runtime.drivers.openai_compat import (
-     APIExecutionError,
-     _MAX_TOOL_LOOP_MESSAGES,
-     _MAX_TOOL_LOOP_CHARS,
-     _MAX_TOOL_RESULT_CHARS,
-     DEFAULT_MAX_CONNECTIONS,
-     MAX_TOOL_HOPS_BY_RELIABILITY,
-     OpenAICompatDriver,
-     ToolLoopBudget,
-     _api_retry_after,
-     _categorize_api_exception,
-     _parse_retry_after,
-     _prune_tool_loop_messages,
-     _prune_request_messages,
-     _sanitize_assistant_text,
-     _strip_thinking,
- )
+    APIExecutionError,
+    _MAX_TOOL_LOOP_MESSAGES,
+    _MAX_TOOL_LOOP_CHARS,
+    _MAX_TOOL_RESULT_CHARS,
+    DEFAULT_MAX_CONNECTIONS,
+    MAX_TOOL_HOPS_BY_RELIABILITY,
+    OpenAICompatDriver,
+    ToolLoopBudget,
+    _api_retry_after,
+    _categorize_api_exception,
+    _parse_retry_after,
+    _prune_tool_loop_messages,
+    _prune_request_messages,
+    _sanitize_assistant_text,
+    _strip_thinking,
+)
 from quimera.runtime.drivers.repl import (
     DriverRepl,
     _header,
@@ -56,7 +61,10 @@ from quimera.workspace import Workspace
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _make_chunk(content=None, diff=None, reasoning=None, reasoning_content=None, tool_calls=None):
+
+def _make_chunk(
+    content=None, diff=None, reasoning=None, reasoning_content=None, tool_calls=None
+):
     """Chunk de streaming OpenAI-compatible."""
     delta = SimpleNamespace(
         content=content,
@@ -69,11 +77,10 @@ def _make_chunk(content=None, diff=None, reasoning=None, reasoning_content=None,
     return SimpleNamespace(choices=[choice])
 
 
-
-
 def _make_tool_call_delta(index, tc_id=None, name=None, arguments=None):
     func = SimpleNamespace(name=name, arguments=arguments)
     return SimpleNamespace(index=index, id=tc_id, function=func)
+
 
 def _make_streaming_response(content=None, tool_calls=None):
     """Monta um stream OpenAI-compatible equivalente a uma resposta completa."""
@@ -82,12 +89,18 @@ def _make_streaming_response(content=None, tool_calls=None):
         chunks.append(_make_chunk(content=content))
     for index, tool_call in enumerate(tool_calls or []):
         function = tool_call.function
-        chunks.append(_make_chunk(tool_calls=[_make_tool_call_delta(
-            index,
-            tc_id=tool_call.id,
-            name=function.name,
-            arguments=function.arguments,
-        )]))
+        chunks.append(
+            _make_chunk(
+                tool_calls=[
+                    _make_tool_call_delta(
+                        index,
+                        tc_id=tool_call.id,
+                        name=function.name,
+                        arguments=function.arguments,
+                    )
+                ]
+            )
+        )
     if not chunks:
         chunks.append(_make_chunk(content=None))
     return iter(chunks)
@@ -150,37 +163,93 @@ def _clear_backend_semaphore_registry():
 # Testes de tool_schemas
 # ---------------------------------------------------------------------------
 
+
 def test_all_schemas_have_required_fields():
     """Verifica que Test all schemas have required fields."""
     required_keys = {"type", "function"}
     function_keys = {"name", "description", "parameters"}
     for schema in TOOL_SCHEMAS:
-        assert required_keys <= schema.keys(), f"Schema sem campos obrigatórios: {schema}"
-        assert function_keys <= schema["function"].keys(), f"Function schema incompleto: {schema}"
+        assert required_keys <= schema.keys(), (
+            f"Schema sem campos obrigatórios: {schema}"
+        )
+        assert function_keys <= schema["function"].keys(), (
+            f"Function schema incompleto: {schema}"
+        )
 
 
 def test_schema_names_match_registered_tools():
     """Verifica que Test schema names match registered tools."""
     expected = {
-        "list_files", "read_file", "write_file", "replace_text", "apply_patch", "grep_search",
-        "inspect_symbols", "run_shell",
-        "exec_command", "write_stdin", "poll_command_session", "close_command_session", "create_task", "delegate_task", "list_tasks", "cancel_task", "list_jobs",
-        "get_job", "save_memory", "retrieve_memory", "delete_memory", "list_memory_namespaces", "remove_file", "search_web", "fetch_webpage", "send_http_request",
-        "write_todos", "list_todos", "list_agents", "ask_user", "update_shared_state",
+        "list_files",
+        "read_file",
+        "write_file",
+        "replace_text",
+        "apply_patch",
+        "grep_search",
+        "inspect_symbols",
+        "run_shell",
+        "exec_command",
+        "write_stdin",
+        "poll_command_session",
+        "close_command_session",
+        "create_task",
+        "delegate_task",
+        "list_tasks",
+        "cancel_task",
+        "list_jobs",
+        "get_job",
+        "save_memory",
+        "retrieve_memory",
+        "delete_memory",
+        "list_memory_namespaces",
+        "remove_file",
+        "search_web",
+        "fetch_webpage",
+        "send_http_request",
+        "write_todos",
+        "list_todos",
+        "list_agents",
+        "ask_user",
+        "update_shared_state",
         "search_tools",
-        "start_browser", "get_browser_status", "close_browser", "navigate_browser",
-        "get_page_snapshot", "click_element", "type_text", "press_key",
-        "control_mouse", "wait_for_condition", "evaluate_javascript", "capture_page_screenshot",
-        "read_console_logs", "read_network_requests",
+        "start_browser",
+        "get_browser_status",
+        "close_browser",
+        "navigate_browser",
+        "get_page_snapshot",
+        "click_element",
+        "type_text",
+        "press_key",
+        "control_mouse",
+        "wait_for_condition",
+        "evaluate_javascript",
+        "capture_page_screenshot",
+        "read_console_logs",
+        "read_network_requests",
         # Host diagnostics
-        "list_host_processes", "inspect_host_process", "sample_host_process", "get_host_memory",
+        "list_host_processes",
+        "inspect_host_process",
+        "sample_host_process",
+        "get_host_memory",
         "capture_tui_screenshot",
         # Git tools
-        "get_git_status", "get_git_log", "get_git_diff", "list_git_branches", "fetch_git_remote",
-        "stage_git_files", "create_git_commit", "checkout_git_branch", "push_git_commits",
+        "get_git_status",
+        "get_git_log",
+        "get_git_diff",
+        "list_git_branches",
+        "fetch_git_remote",
+        "stage_git_files",
+        "create_git_commit",
+        "checkout_git_branch",
+        "push_git_commits",
         # Workflows distribuídos
-        "create_workflow", "start_workflow", "get_workflow_status", "control_workflow",
-        "replan_workflow", "cancel_workflow", "finish_workflow",
+        "create_workflow",
+        "start_workflow",
+        "get_workflow_status",
+        "control_workflow",
+        "replan_workflow",
+        "cancel_workflow",
+        "finish_workflow",
     }
     actual = {s["function"]["name"] for s in TOOL_SCHEMAS}
     assert actual == expected
@@ -200,9 +269,21 @@ def test_delegate_schema_includes_role_and_access_list():
     properties = schema["function"]["parameters"]["properties"]
     step_properties = properties["steps"]["items"]["properties"]
 
-    assert properties["role"]["enum"] == ["planner", "executor", "reviewer", "verifier", "synthesizer"]
+    assert properties["role"]["enum"] == [
+        "planner",
+        "executor",
+        "reviewer",
+        "verifier",
+        "synthesizer",
+    ]
     assert properties["access_list"]["items"]["type"] == "string"
-    assert step_properties["role"]["enum"] == ["planner", "executor", "reviewer", "verifier", "synthesizer"]
+    assert step_properties["role"]["enum"] == [
+        "planner",
+        "executor",
+        "reviewer",
+        "verifier",
+        "synthesizer",
+    ]
     assert step_properties["access_list"]["items"]["type"] == "string"
 
 
@@ -212,9 +293,19 @@ def test_resolve_tool_schemas_hides_task_tools_without_db():
     mock_executor.config = SimpleNamespace(db_path=None)
     mock_executor.policy = SimpleNamespace(blocked_tools=[])
     mock_executor.registry.names.return_value = [
-        "list_files", "read_file", "write_file", "apply_patch", "grep_search", "run_shell",
-        "exec_command", "write_stdin", "close_command_session",
-        "list_tasks", "list_jobs", "get_job", "remove_file",
+        "list_files",
+        "read_file",
+        "write_file",
+        "apply_patch",
+        "grep_search",
+        "run_shell",
+        "exec_command",
+        "write_stdin",
+        "close_command_session",
+        "list_tasks",
+        "list_jobs",
+        "get_job",
+        "remove_file",
     ]
 
     actual = {s["function"]["name"] for s in resolve_tool_schemas(mock_executor)}
@@ -236,9 +327,13 @@ def test_resolve_tool_schemas_hides_blocked_tools_from_active_mode():
     """Verifica que Test resolve tool schemas hides blocked tools from active mode."""
     mock_executor = MagicMock()
     mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db")
-    mock_executor.policy = SimpleNamespace(blocked_tools=["run_shell", "exec_command", "apply_patch"])
+    mock_executor.policy = SimpleNamespace(
+        blocked_tools=["run_shell", "exec_command", "apply_patch"]
+    )
     mock_executor.is_delegate_available.return_value = True
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
 
     actual = {s["function"]["name"] for s in resolve_tool_schemas(mock_executor)}
     assert "run_shell" not in actual
@@ -259,7 +354,9 @@ def test_resolve_tool_schemas_honors_active_mode_allowlist():
         schema["function"]["name"] for schema in TOOL_SCHEMAS
     ]
 
-    actual = {schema["function"]["name"] for schema in resolve_tool_schemas(mock_executor)}
+    actual = {
+        schema["function"]["name"] for schema in resolve_tool_schemas(mock_executor)
+    }
 
     assert actual == {"read_file", "grep_search"}
 
@@ -270,7 +367,9 @@ def test_resolve_tool_schemas_hides_delegate_when_not_bound():
     mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db")
     mock_executor.policy = SimpleNamespace(blocked_tools=[])
     mock_executor.is_delegate_available.return_value = False
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
 
     actual = {s["function"]["name"] for s in resolve_tool_schemas(mock_executor)}
     assert "delegate_task" not in actual
@@ -290,7 +389,9 @@ def test_resolve_tool_schemas_hides_tasks_when_not_bound():
         schema["function"]["name"] for schema in TOOL_SCHEMAS
     ]
 
-    actual = {schema["function"]["name"] for schema in resolve_tool_schemas(mock_executor)}
+    actual = {
+        schema["function"]["name"] for schema in resolve_tool_schemas(mock_executor)
+    }
 
     assert "create_task" not in actual
     assert "list_tasks" in actual
@@ -308,6 +409,7 @@ def test_required_args_are_lists():
 # ---------------------------------------------------------------------------
 # Testes de _strip_thinking
 # ---------------------------------------------------------------------------
+
 
 def test_strip_thinking_removes_block():
     """Verifica que Test strip thinking removes block."""
@@ -344,18 +446,17 @@ def test_sanitize_assistant_text_preserves_function_like_text():
     assert _sanitize_assistant_text(text) == "</function>\nResposta final\n</tool_call>"
 
 
-
 def test_run_sends_quimera_current_turn_as_final_user_message_to_openai_api():
     """Verifica que Test run sends quimera current turn as final user message to openai api."""
     driver, mock_client = _make_driver()
     _setup_stream(mock_client, [_make_chunk(content="ok")])
     prompt = (
         '<recent_conversation title="Conversa recente">\n'
-        'USER: Leia o README\n'
-        '</recent_conversation>\n'
+        "USER: Leia o README\n"
+        "</recent_conversation>\n"
         '<current_turn title="Pedido atual de >>>">\n'
-        'Liste arquivos atuais\n'
-        '</current_turn>'
+        "Liste arquivos atuais\n"
+        "</current_turn>"
     )
 
     result = driver.run(_rendered(prompt), tool_executor=None)
@@ -376,18 +477,21 @@ def test_base_driver_restores_recent_conversation_roles():
     driver, _mock_client = _make_driver()
     prompt = _rendered(
         '<header title="Identificação">\n'
-        'Você é deepseek-v4.\nUsuário humano: ALEX\n'
-        '</header>\n'
+        "Você é deepseek-v4.\nUsuário humano: ALEX\n"
+        "</header>\n"
         '<recent_conversation title="Conversa recente">\n'
-        '[ALEX]: pedido anterior\n[DEEPSEEK-V4]: resposta anterior\n'
-        '</recent_conversation>\n'
+        "[ALEX]: pedido anterior\n[DEEPSEEK-V4]: resposta anterior\n"
+        "</recent_conversation>\n"
         '<current_turn title="Pedido atual de ALEX">continue</current_turn>'
     )
 
     messages = driver._build_messages_from_prompt(prompt)
 
     assert [message["role"] for message in messages] == [
-        "system", "user", "assistant", "user",
+        "system",
+        "user",
+        "assistant",
+        "user",
     ]
     assert messages[2]["content"] == "resposta anterior"
 
@@ -400,13 +504,27 @@ def test_prune_tool_loop_messages_keeps_head_and_recent_tail():
     ]
     for i in range(_MAX_TOOL_LOOP_MESSAGES + 6):
         if i % 2 == 0:
-            messages.append({
-                "role": "assistant",
-                "content": "",
-                "tool_calls": [{"id": f"call_{i}", "type": "function", "function": {"name": "foo", "arguments": "{}"}}],
-            })
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": f"call_{i}",
+                            "type": "function",
+                            "function": {"name": "foo", "arguments": "{}"},
+                        }
+                    ],
+                }
+            )
         else:
-            messages.append({"role": "tool", "tool_call_id": f"call_{i-1}", "content": f"result_{i-1}"})
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": f"call_{i - 1}",
+                    "content": f"result_{i - 1}",
+                }
+            )
 
     pruned = _prune_tool_loop_messages(messages)
 
@@ -442,13 +560,19 @@ def test_prune_tool_loop_messages_preserves_assistant_for_multi_tool_results():
         {"role": "user", "content": "user"},
     ]
     for i in range(6):
-        messages.append({
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [{"id": f"call_{i}_a"}, {"id": f"call_{i}_b"}],
-        })
-        messages.append({"role": "tool", "tool_call_id": f"call_{i}_a", "content": '{"ok": true}'})
-        messages.append({"role": "tool", "tool_call_id": f"call_{i}_b", "content": '{"ok": true}'})
+        messages.append(
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{"id": f"call_{i}_a"}, {"id": f"call_{i}_b"}],
+            }
+        )
+        messages.append(
+            {"role": "tool", "tool_call_id": f"call_{i}_a", "content": '{"ok": true}'}
+        )
+        messages.append(
+            {"role": "tool", "tool_call_id": f"call_{i}_b", "content": '{"ok": true}'}
+        )
 
     pruned = _prune_tool_loop_messages(messages)
 
@@ -492,13 +616,16 @@ def test_prune_tool_loop_messages_caps_oversized_final_tool_segment():
     retained_tool_ids = [msg["tool_call_id"] for msg in pruned[3:]]
     expected_kept_count = _MAX_TOOL_LOOP_MESSAGES - 3
     expected_start = total_calls - expected_kept_count
-    assert retained_tool_ids == [f"call_{i}" for i in range(expected_start, total_calls)]
+    assert retained_tool_ids == [
+        f"call_{i}" for i in range(expected_start, total_calls)
+    ]
     assert [call["id"] for call in pruned[2]["tool_calls"]] == retained_tool_ids
 
 
 # ---------------------------------------------------------------------------
 # Testes de invariantes do _prune_tool_loop_messages
 # ---------------------------------------------------------------------------
+
 
 def test_prune_tool_loop_messages_removes_orphan_tool():
     """Tool messages without preceding assistant with matching tool_call_id are removed."""
@@ -518,7 +645,17 @@ def test_prune_tool_loop_messages_removes_assistant_without_tool_results():
     messages = [
         {"role": "system", "content": "sys"},
         {"role": "user", "content": "user"},
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "foo", "arguments": "{}"}}]},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "foo", "arguments": "{}"},
+                }
+            ],
+        },
     ]
     pruned = _prune_tool_loop_messages(messages)
     assert len(pruned) == 2
@@ -531,10 +668,22 @@ def test_prune_tool_loop_messages_filters_mismatched_tool_calls():
     messages = [
         {"role": "system", "content": "sys"},
         {"role": "user", "content": "user"},
-        {"role": "assistant", "content": "", "tool_calls": [
-            {"id": "call_a", "type": "function", "function": {"name": "foo", "arguments": "{}"}},
-            {"id": "call_b", "type": "function", "function": {"name": "bar", "arguments": "{}"}},
-        ]},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_a",
+                    "type": "function",
+                    "function": {"name": "foo", "arguments": "{}"},
+                },
+                {
+                    "id": "call_b",
+                    "type": "function",
+                    "function": {"name": "bar", "arguments": "{}"},
+                },
+            ],
+        },
         {"role": "tool", "tool_call_id": "call_a", "content": "result_a"},
     ]
     pruned = _prune_tool_loop_messages(messages)
@@ -567,11 +716,41 @@ def test_prune_tool_loop_messages_keeps_only_complete_pairs():
     messages = [
         {"role": "system", "content": "sys"},
         {"role": "user", "content": "user"},
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "foo", "arguments": "{}"}}]},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "foo", "arguments": "{}"},
+                }
+            ],
+        },
         {"role": "tool", "tool_call_id": "call_1", "content": "result1"},
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "bar", "arguments": "{}"}}]},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {"name": "bar", "arguments": "{}"},
+                }
+            ],
+        },
         # missing tool result for call_2
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_3", "type": "function", "function": {"name": "baz", "arguments": "{}"}}]},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_3",
+                    "type": "function",
+                    "function": {"name": "baz", "arguments": "{}"},
+                }
+            ],
+        },
         {"role": "tool", "tool_call_id": "call_3", "content": "result3"},
     ]
     pruned = _prune_tool_loop_messages(messages)
@@ -593,13 +772,34 @@ def test_prune_tool_loop_messages_keeps_only_complete_pairs():
 def test_prune_tool_loop_messages_enforces_invariants_within_limit():
     """_clean_message_sequence enforces invariants even when under message limit."""
     from quimera.runtime.drivers.openai_compat import _clean_message_sequence
+
     messages = [
         {"role": "system", "content": "sys"},
         {"role": "user", "content": "user"},
         {"role": "tool", "tool_call_id": "orphan", "content": "result"},  # orphan
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_a", "type": "function", "function": {"name": "foo", "arguments": "{}"}}]},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_a",
+                    "type": "function",
+                    "function": {"name": "foo", "arguments": "{}"},
+                }
+            ],
+        },
         # no tool result for call_a
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_b", "type": "function", "function": {"name": "bar", "arguments": "{}"}}]},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_b",
+                    "type": "function",
+                    "function": {"name": "bar", "arguments": "{}"},
+                }
+            ],
+        },
         {"role": "tool", "tool_call_id": "call_b", "content": "result_b"},
     ]
     pruned = _clean_message_sequence(messages)
@@ -620,15 +820,39 @@ def test_prune_tool_loop_messages_preserves_invariant_every_tool_has_assistant()
         {"role": "user", "content": "user"},
     ]
     for i in range(15):
-        messages.append({
+        messages.append(
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": f"call_{i}",
+                        "type": "function",
+                        "function": {"name": "foo", "arguments": "{}"},
+                    }
+                ],
+            }
+        )
+        messages.append(
+            {"role": "tool", "tool_call_id": f"call_{i}", "content": f"result_{i}"}
+        )
+    # Add some invalid messages
+    messages.append(
+        {"role": "tool", "tool_call_id": "orphan", "content": "orphan_result"}
+    )
+    messages.append(
+        {
             "role": "assistant",
             "content": "",
-            "tool_calls": [{"id": f"call_{i}", "type": "function", "function": {"name": "foo", "arguments": "{}"}}],
-        })
-        messages.append({"role": "tool", "tool_call_id": f"call_{i}", "content": f"result_{i}"})
-    # Add some invalid messages
-    messages.append({"role": "tool", "tool_call_id": "orphan", "content": "orphan_result"})
-    messages.append({"role": "assistant", "content": "", "tool_calls": [{"id": "no_result", "type": "function", "function": {"name": "baz", "arguments": "{}"}}]})
+            "tool_calls": [
+                {
+                    "id": "no_result",
+                    "type": "function",
+                    "function": {"name": "baz", "arguments": "{}"},
+                }
+            ],
+        }
+    )
 
     pruned = _prune_tool_loop_messages(messages)
 
@@ -640,10 +864,14 @@ def test_prune_tool_loop_messages_preserves_invariant_every_tool_has_assistant()
         previous = pruned[index - 1]
         if previous.get("role") == "tool":
             previous = pruned[index - 2]
-        assert previous.get("role") == "assistant", f"Tool {msg['tool_call_id']} not preceded by assistant"
+        assert previous.get("role") == "assistant", (
+            f"Tool {msg['tool_call_id']} not preceded by assistant"
+        )
         assert previous.get("tool_calls"), "Assistant has no tool_calls"
         tool_ids = {call.get("id") for call in previous["tool_calls"]}
-        assert msg.get("tool_call_id") in tool_ids, f"Tool {msg['tool_call_id']} not in assistant's tool_calls"
+        assert msg.get("tool_call_id") in tool_ids, (
+            f"Tool {msg['tool_call_id']} not in assistant's tool_calls"
+        )
 
 
 def test_prune_tool_loop_messages_preserves_invariant_every_tool_call_has_result():
@@ -653,18 +881,36 @@ def test_prune_tool_loop_messages_preserves_invariant_every_tool_call_has_result
         {"role": "user", "content": "user"},
     ]
     for i in range(15):
-        messages.append({
+        messages.append(
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": f"call_{i}",
+                        "type": "function",
+                        "function": {"name": "foo", "arguments": "{}"},
+                    }
+                ],
+            }
+        )
+        messages.append(
+            {"role": "tool", "tool_call_id": f"call_{i}", "content": f"result_{i}"}
+        )
+    # Add assistant with tool_call but no result
+    messages.append(
+        {
             "role": "assistant",
             "content": "",
-            "tool_calls": [{"id": f"call_{i}", "type": "function", "function": {"name": "foo", "arguments": "{}"}}],
-        })
-        messages.append({"role": "tool", "tool_call_id": f"call_{i}", "content": f"result_{i}"})
-    # Add assistant with tool_call but no result
-    messages.append({
-        "role": "assistant",
-        "content": "",
-        "tool_calls": [{"id": "no_result", "type": "function", "function": {"name": "baz", "arguments": "{}"}}],
-    })
+            "tool_calls": [
+                {
+                    "id": "no_result",
+                    "type": "function",
+                    "function": {"name": "baz", "arguments": "{}"},
+                }
+            ],
+        }
+    )
 
     pruned = _prune_tool_loop_messages(messages)
 
@@ -691,28 +937,31 @@ def test_prune_tool_loop_messages_caps_aggregate_characters_without_orphans():
     ]
     for index in range(12):
         call_id = f"call_{index}"
-        messages.extend([
-            {
-                "role": "assistant",
-                "content": "",
-                "tool_calls": [{
-                    "id": call_id,
-                    "type": "function",
-                    "function": {"name": "read_file", "arguments": "{}"},
-                }],
-            },
-            {
-                "role": "tool",
-                "tool_call_id": call_id,
-                "content": "x" * 30_000,
-            },
-        ])
+        messages.extend(
+            [
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": call_id,
+                            "type": "function",
+                            "function": {"name": "read_file", "arguments": "{}"},
+                        }
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "tool_call_id": call_id,
+                    "content": "x" * 30_000,
+                },
+            ]
+        )
 
     pruned = _prune_tool_loop_messages(messages)
 
     serialized_size = sum(
-        len(json.dumps(message, ensure_ascii=False, default=str))
-        for message in pruned
+        len(json.dumps(message, ensure_ascii=False, default=str)) for message in pruned
     )
     assert serialized_size <= _MAX_TOOL_LOOP_CHARS
     # Nenhum par é removido: os antigos são compactados com marcador,
@@ -742,12 +991,23 @@ def test_clean_message_sequence_preserves_interleaved_conversation():
     reconstrução head+pares — inclusive o turno atual do usuário.
     """
     from quimera.runtime.drivers.openai_compat import _clean_message_sequence
+
     messages = [
         {"role": "system", "content": "sys"},
         {"role": "user", "content": "primeira pergunta"},
         {"role": "assistant", "content": "primeira resposta"},
         {"role": "user", "content": "turno atual"},
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": "{}"},
+                }
+            ],
+        },
         {"role": "tool", "tool_call_id": "call_1", "content": "resultado"},
     ]
     assert _clean_message_sequence(messages) == messages
@@ -761,16 +1021,25 @@ def test_prune_compacts_old_pairs_and_keeps_recent_window_full():
         {"role": "user", "content": "user"},
     ]
     for i in range(12):
-        messages.append({
-            "role": "assistant",
-            "content": "análise " * 1000,
-            "tool_calls": [{
-                "id": f"call_{i}",
-                "type": "function",
-                "function": {"name": "read_file", "arguments": json.dumps({"path": f"f{i}.py"})},
-            }],
-        })
-        messages.append({"role": "tool", "tool_call_id": f"call_{i}", "content": "y" * 30_000})
+        messages.append(
+            {
+                "role": "assistant",
+                "content": "análise " * 1000,
+                "tool_calls": [
+                    {
+                        "id": f"call_{i}",
+                        "type": "function",
+                        "function": {
+                            "name": "read_file",
+                            "arguments": json.dumps({"path": f"f{i}.py"}),
+                        },
+                    }
+                ],
+            }
+        )
+        messages.append(
+            {"role": "tool", "tool_call_id": f"call_{i}", "content": "y" * 30_000}
+        )
 
     pruned = _prune_tool_loop_messages(messages)
 
@@ -784,23 +1053,33 @@ def test_prune_compacts_old_pairs_and_keeps_recent_window_full():
     assert tool_messages[-1]["content"] == "y" * 30_000
     # tool_calls (a memória do que foi feito) permanecem íntegros no par compactado.
     old_assistant = pruned[2]
-    assert old_assistant["tool_calls"][0]["function"]["arguments"] == json.dumps({"path": "f0.py"})
+    assert old_assistant["tool_calls"][0]["function"]["arguments"] == json.dumps(
+        {"path": "f0.py"}
+    )
     # Idempotência: compactar de novo não muda nada.
     assert _prune_tool_loop_messages(pruned) == pruned
 
 
 def test_prune_records_dropped_calls_in_ledger_and_accumulates():
     """Pares removidos entram no ledger e o ledger sobrevive a novas podas."""
+
     def _pair(i):
         return [
             {
                 "role": "assistant",
                 "content": "",
-                "tool_calls": [{
-                    "id": f"call_{i}",
-                    "type": "function",
-                    "function": {"name": "grep_search", "arguments": json.dumps({"q": f"padrão-{i}"}, ensure_ascii=False)},
-                }],
+                "tool_calls": [
+                    {
+                        "id": f"call_{i}",
+                        "type": "function",
+                        "function": {
+                            "name": "grep_search",
+                            "arguments": json.dumps(
+                                {"q": f"padrão-{i}"}, ensure_ascii=False
+                            ),
+                        },
+                    }
+                ],
             },
             {"role": "tool", "tool_call_id": f"call_{i}", "content": "ok"},
         ]
@@ -838,16 +1117,22 @@ def test_prune_tool_loop_messages_honors_custom_budget():
     """Um orçamento maior mantém intacto o que o default já podaria (e vice-versa)."""
     messages = [{"role": "user", "content": "user"}]
     for i in range(4):
-        messages.append({
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [{
-                "id": f"call_{i}",
-                "type": "function",
-                "function": {"name": "foo", "arguments": "{}"},
-            }],
-        })
-        messages.append({"role": "tool", "tool_call_id": f"call_{i}", "content": "x" * 400})
+        messages.append(
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": f"call_{i}",
+                        "type": "function",
+                        "function": {"name": "foo", "arguments": "{}"},
+                    }
+                ],
+            }
+        )
+        messages.append(
+            {"role": "tool", "tool_call_id": f"call_{i}", "content": "x" * 400}
+        )
 
     # Dentro do orçamento default nada muda.
     assert _prune_tool_loop_messages(list(messages)) == messages
@@ -870,7 +1155,9 @@ def test_driver_loop_budget_defaults_and_override():
     )
     with patch("quimera.runtime.drivers.openai_compat.OpenAI"):
         default_driver = OpenAICompatDriver(model="m", base_url="http://x")
-        custom_driver = OpenAICompatDriver(model="m", base_url="http://x", loop_budget=custom)
+        custom_driver = OpenAICompatDriver(
+            model="m", base_url="http://x", loop_budget=custom
+        )
 
     assert default_driver._loop_budget == ToolLoopBudget(
         max_messages=_MAX_TOOL_LOOP_MESSAGES,
@@ -883,12 +1170,15 @@ def test_driver_loop_budget_defaults_and_override():
 def test_run_tool_budget_guidance_is_ephemeral_and_keeps_user_role_clean():
     """O budget aparece no início, sem virar histórico nem mensagem user."""
     driver, mock_client = _make_driver()
-    responses = iter([
-        _make_streaming_response(
-            content="", tool_calls=[_make_tool_call("call_a", "run_shell", '{"command":"ls"}')]
-        ),
-        _make_streaming_response(content="Done.", tool_calls=None),
-    ])
+    responses = iter(
+        [
+            _make_streaming_response(
+                content="",
+                tool_calls=[_make_tool_call("call_a", "run_shell", '{"command":"ls"}')],
+            ),
+            _make_streaming_response(content="Done.", tool_calls=None),
+        ]
+    )
     observed = []
 
     def side_effect(*args, **kwargs):
@@ -897,9 +1187,15 @@ def test_run_tool_budget_guidance_is_ephemeral_and_keeps_user_role_clean():
 
     mock_client.chat.completions.create.side_effect = side_effect
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
-    mock_executor.execute.return_value = ToolResult(ok=True, tool_name="run_shell", content="file.py")
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
+    mock_executor.execute.return_value = ToolResult(
+        ok=True, tool_name="run_shell", content="file.py"
+    )
 
     driver.run(_prompt("liste arquivos"), tool_executor=mock_executor)
 
@@ -912,13 +1208,12 @@ def test_run_tool_budget_guidance_is_ephemeral_and_keeps_user_role_clean():
     )
     for messages in observed:
         assert [
-            message["content"]
-            for message in messages
-            if message.get("role") == "user"
+            message["content"] for message in messages if message.get("role") == "user"
         ] == ["liste arquivos"]
         serialized = json.dumps(messages, ensure_ascii=False)
         assert "max_model_requests" not in serialized
         assert "remaining_model_requests" not in serialized
+
 
 def test_run_tool_budget_guidance_appears_at_start_middle_and_final_stretch():
     """O runtime apresenta o limite três vezes, sem repetir a cada request."""
@@ -930,19 +1225,27 @@ def test_run_tool_budget_guidance_appears_at_start_middle_and_final_stretch():
         if call_count["n"] <= 17:
             return _make_streaming_response(
                 content="",
-                tool_calls=[_make_tool_call(
-                    f"call_{call_count['n']}",
-                    "run_shell",
-                    json.dumps({"command": f"ls {call_count['n']}"}),
-                )],
+                tool_calls=[
+                    _make_tool_call(
+                        f"call_{call_count['n']}",
+                        "run_shell",
+                        json.dumps({"command": f"ls {call_count['n']}"}),
+                    )
+                ],
             )
         return _make_streaming_response(content="Done.", tool_calls=None)
 
     mock_client.chat.completions.create.side_effect = side_effect
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
-    mock_executor.execute.return_value = ToolResult(ok=True, tool_name="run_shell", content="ok")
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
+    mock_executor.execute.return_value = ToolResult(
+        ok=True, tool_name="run_shell", content="ok"
+    )
 
     result = driver.run(_prompt("investigue"), tool_executor=mock_executor)
 
@@ -965,20 +1268,30 @@ def test_run_tool_budget_guidance_appears_at_start_middle_and_final_stretch():
 def test_run_marks_repeated_identical_tool_call():
     """Chamada idêntica a uma anterior ganha runtime_note apontando o hop original."""
     driver, mock_client = _make_driver()
-    responses = iter([
-        _make_streaming_response(
-            content="", tool_calls=[_make_tool_call("call_1", "read_file", '{"path":"x.py"}')]
-        ),
-        _make_streaming_response(
-            content="", tool_calls=[_make_tool_call("call_2", "read_file", '{"path":"x.py"}')]
-        ),
-        _make_streaming_response(content="Done.", tool_calls=None),
-    ])
+    responses = iter(
+        [
+            _make_streaming_response(
+                content="",
+                tool_calls=[_make_tool_call("call_1", "read_file", '{"path":"x.py"}')],
+            ),
+            _make_streaming_response(
+                content="",
+                tool_calls=[_make_tool_call("call_2", "read_file", '{"path":"x.py"}')],
+            ),
+            _make_streaming_response(content="Done.", tool_calls=None),
+        ]
+    )
     mock_client.chat.completions.create.side_effect = lambda *a, **k: next(responses)
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
-    mock_executor.execute.return_value = ToolResult(ok=True, tool_name="read_file", content="conteúdo")
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
+    mock_executor.execute.return_value = ToolResult(
+        ok=True, tool_name="read_file", content="conteúdo"
+    )
 
     driver.run(_prompt("leia x.py duas vezes"), tool_executor=mock_executor)
 
@@ -994,9 +1307,11 @@ def test_run_marks_repeated_identical_tool_call():
 # Testes de OpenAICompatDriver.__init__
 # ---------------------------------------------------------------------------
 
+
 def test_driver_init_missing_openai_raises():
     """Verifica que Test driver init missing openai raises."""
     import quimera.runtime.drivers.openai_compat as mod
+
     with patch.object(mod, "OpenAI", None):
         with pytest.raises(ImportError, match="openai"):
             OpenAICompatDriver(model="m", base_url="http://localhost")
@@ -1016,10 +1331,15 @@ def test_driver_init_success():
 # Testes de _chat_streaming (sem ferramentas)
 # ---------------------------------------------------------------------------
 
+
 def test_chat_simple_response():
     """Verifica que Test chat simple response."""
     driver, mock_client = _make_driver()
-    chunks = [_make_chunk(content="Olá "), _make_chunk(content="mundo!"), _make_chunk(content=None)]
+    chunks = [
+        _make_chunk(content="Olá "),
+        _make_chunk(content="mundo!"),
+        _make_chunk(content=None),
+    ]
     _setup_stream(mock_client, chunks)
 
     text, tool_calls = driver._chat([{"role": "user", "content": "oi"}], tools=[])
@@ -1102,6 +1422,7 @@ def test_chat_streaming_supports_structured_diff_chunks():
 # Testes de streaming com ferramentas e reasoning
 # ---------------------------------------------------------------------------
 
+
 def test_chat_with_tools_uses_streaming():
     driver, mock_client = _make_driver()
     _setup_stream(mock_client, [_make_chunk(content="ok")])
@@ -1109,9 +1430,13 @@ def test_chat_with_tools_uses_streaming():
     mock_executor.config = SimpleNamespace(
         workspace=SimpleNamespace(tasks_db="/tmp/tasks.db")
     )
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
 
-    driver._chat([{"role": "user", "content": "x"}], tools=resolve_tool_schemas(mock_executor))
+    driver._chat(
+        [{"role": "user", "content": "x"}], tools=resolve_tool_schemas(mock_executor)
+    )
 
     call_kwargs = mock_client.chat.completions.create.call_args[1]
     assert call_kwargs["stream"] is True
@@ -1123,7 +1448,9 @@ def test_chat_with_tools_uses_streaming():
 def test_chat_with_tools_accumulates_fragmented_tool_calls():
     driver, mock_client = _make_driver()
     chunks = [
-        _make_chunk(tool_calls=[_make_tool_call_delta(0, tc_id="call_abc", name="read_file")]),
+        _make_chunk(
+            tool_calls=[_make_tool_call_delta(0, tc_id="call_abc", name="read_file")]
+        ),
         _make_chunk(tool_calls=[_make_tool_call_delta(0, arguments='{"path":')]),
         _make_chunk(tool_calls=[_make_tool_call_delta(0, arguments='"app.py"}')]),
     ]
@@ -1145,12 +1472,20 @@ def test_chat_with_tools_streams_reasoning_before_tool_call():
     chunks = [
         _make_chunk(reasoning_content="Vou inspecionar "),
         _make_chunk(reasoning_content="o arquivo."),
-        _make_chunk(tool_calls=[_make_tool_call_delta(0, tc_id="call_1", name="read_file", arguments='{"path":"app.py"}')]),
+        _make_chunk(
+            tool_calls=[
+                _make_tool_call_delta(
+                    0, tc_id="call_1", name="read_file", arguments='{"path":"app.py"}'
+                )
+            ]
+        ),
     ]
     _setup_stream(mock_client, chunks)
     received = []
 
-    text, tool_calls = driver._chat([], tools=TOOL_SCHEMAS, on_text_chunk=received.append)
+    text, tool_calls = driver._chat(
+        [], tools=TOOL_SCHEMAS, on_text_chunk=received.append
+    )
 
     assert text == ""
     assert [tc["name"] for tc in tool_calls] == ["read_file"]
@@ -1171,7 +1506,9 @@ def test_chat_with_tools_streams_reasoning_content_and_text_in_same_turn():
     _setup_stream(mock_client, chunks)
     received = []
 
-    text, tool_calls = driver._chat([], tools=TOOL_SCHEMAS, on_text_chunk=received.append)
+    text, tool_calls = driver._chat(
+        [], tools=TOOL_SCHEMAS, on_text_chunk=received.append
+    )
 
     assert text == "Resposta final."
     assert tool_calls == []
@@ -1180,9 +1517,18 @@ def test_chat_with_tools_streams_reasoning_content_and_text_in_same_turn():
 
 def test_chat_with_tools_invalid_json_records_validation_error():
     driver, mock_client = _make_driver()
-    _setup_stream(mock_client, [
-        _make_chunk(tool_calls=[_make_tool_call_delta(0, tc_id="x", name="run_shell", arguments="NOT_JSON")])
-    ])
+    _setup_stream(
+        mock_client,
+        [
+            _make_chunk(
+                tool_calls=[
+                    _make_tool_call_delta(
+                        0, tc_id="x", name="run_shell", arguments="NOT_JSON"
+                    )
+                ]
+            )
+        ],
+    )
 
     _, tool_calls = driver._chat([], tools=TOOL_SCHEMAS)
 
@@ -1193,7 +1539,9 @@ def test_chat_with_tools_invalid_json_records_validation_error():
 
 def test_chat_with_tools_no_tool_calls_in_response():
     driver, mock_client = _make_driver()
-    _setup_stream(mock_client, [_make_chunk(content="</function>\nSó texto, sem ferramentas.")])
+    _setup_stream(
+        mock_client, [_make_chunk(content="</function>\nSó texto, sem ferramentas.")]
+    )
 
     text, tool_calls = driver._chat([], tools=TOOL_SCHEMAS)
 
@@ -1203,7 +1551,7 @@ def test_chat_with_tools_no_tool_calls_in_response():
 
 def test_chat_with_tools_ignores_textual_function_like_tool_call():
     driver, mock_client = _make_driver()
-    textual = '<function=read_file><parameter=path>secret.txt</function>'
+    textual = "<function=read_file><parameter=path>secret.txt</function>"
     _setup_stream(mock_client, [_make_chunk(content=textual)])
 
     text, tool_calls = driver._chat([], tools=TOOL_SCHEMAS)
@@ -1216,11 +1564,14 @@ def test_chat_with_tools_ignores_textual_function_like_tool_call():
 # Testes de _execute_tool
 # ---------------------------------------------------------------------------
 
+
 def test_execute_tool_success():
     """Verifica que Test execute tool success."""
     driver, _ = _make_driver()
     mock_executor = MagicMock()
-    mock_executor.execute.return_value = ToolResult(ok=True, tool_name="read_file", content="conteúdo")
+    mock_executor.execute.return_value = ToolResult(
+        ok=True, tool_name="read_file", content="conteúdo"
+    )
 
     tc = {"id": "c1", "name": "read_file", "arguments": {"path": "app.py"}}
     result = driver._execute_tool(tc, mock_executor)
@@ -1261,15 +1612,21 @@ def test_execute_tool_forwards_progress_callback():
     """Tool calls nativas devem propagar o callback de progresso para o executor."""
     driver, _ = _make_driver()
     mock_executor = MagicMock()
-    mock_executor.execute.return_value = ToolResult(ok=True, tool_name="read_file", content="ok")
+    mock_executor.execute.return_value = ToolResult(
+        ok=True, tool_name="read_file", content="ok"
+    )
     progress_callback = MagicMock()
 
     tc = {"id": "c-progress", "name": "read_file", "arguments": {"path": "x.py"}}
-    result = driver._execute_tool(tc, mock_executor, progress_callback=progress_callback)
+    result = driver._execute_tool(
+        tc, mock_executor, progress_callback=progress_callback
+    )
 
     assert result.ok is True
     mock_executor.execute.assert_called_once()
-    assert mock_executor.execute.call_args.kwargs["progress_callback"] is progress_callback
+    assert (
+        mock_executor.execute.call_args.kwargs["progress_callback"] is progress_callback
+    )
 
 
 def test_execute_tool_exception_returns_error_result():
@@ -1288,6 +1645,7 @@ def test_execute_tool_exception_returns_error_result():
 # ---------------------------------------------------------------------------
 # Testes de run() — loop completo
 # ---------------------------------------------------------------------------
+
 
 def test_run_simple_response_no_tools():
     """Verifica que Test run simple response no tools."""
@@ -1310,7 +1668,9 @@ def test_run_strips_thinking_block():
 def test_run_preserves_function_like_text_in_final_response():
     """Verifica que Test run preserves function like text in final response."""
     driver, mock_client = _make_driver()
-    _setup_stream(mock_client, [_make_chunk(content="</function>Resposta final</tool_call>")])
+    _setup_stream(
+        mock_client, [_make_chunk(content="</function>Resposta final</tool_call>")]
+    )
 
     result = driver.run(_prompt(), tool_executor=None)
     assert result == "</function>Resposta final</tool_call>"
@@ -1323,8 +1683,12 @@ def test_run_tools_system_prompt_keeps_user_role_for_real_request_only():
         content="ok", tool_calls=None
     )
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(workspace_root="/tmp/workspace", db_path=None)
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
+    mock_executor.config = SimpleNamespace(
+        workspace_root="/tmp/workspace", db_path=None
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
 
     driver.run(_prompt(), tool_executor=mock_executor)
 
@@ -1342,7 +1706,10 @@ def test_run_tools_system_prompt_keeps_user_role_for_real_request_only():
     assert messages[-1] == {"role": "user", "content": "prompt"}
     serialized = json.dumps(messages, ensure_ascii=False)
     assert "max_model_requests" not in serialized
-    tool_names = {tool["function"]["name"] for tool in mock_client.chat.completions.create.call_args[1]["tools"]}
+    tool_names = {
+        tool["function"]["name"]
+        for tool in mock_client.chat.completions.create.call_args[1]["tools"]
+    }
     assert tool_names == {
         "list_files",
         "read_file",
@@ -1420,12 +1787,18 @@ def test_run_tool_loop_one_hop():
     # 1ª chamada: streaming com tool call
     resp_1 = _make_streaming_response(content="", tool_calls=[tc])
     # 2ª chamada: streaming sem tool calls (resposta final)
-    resp_2 = _make_streaming_response(content="Arquivo lido com sucesso.", tool_calls=None)
+    resp_2 = _make_streaming_response(
+        content="Arquivo lido com sucesso.", tool_calls=None
+    )
     mock_client.chat.completions.create.side_effect = [resp_1, resp_2]
 
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
     mock_executor.execute.return_value = ToolResult(
         ok=True, tool_name="read_file", content="conteúdo do arquivo"
     )
@@ -1434,9 +1807,7 @@ def test_run_tool_loop_one_hop():
     assert result == "Arquivo lido com sucesso."
     assert mock_executor.execute.call_count == 1
     executed_call: ToolCall = mock_executor.execute.call_args.args[0]
-    assert executed_call.metadata["trusted_context"].run_id.startswith(
-        "native-openai:"
-    )
+    assert executed_call.metadata["trusted_context"].run_id.startswith("native-openai:")
     assert mock_client.chat.completions.create.call_count == 2
 
 
@@ -1513,9 +1884,14 @@ def test_run_parallelizes_safe_tool_batch_and_preserves_protocol_order(tmp_path)
     executor.bind_thread_approval_scope("run:parallel-test")
     previous_cancel = executor.bind_approval_cancel_event(approval_cancel_event)
     # A identidade visual da execução também precisa chegar às threads do pool.
-    run_scope = AgentRunScope(agent="codex", run_id="agentrun:parallel-test", transport="chat")
+    run_scope = AgentRunScope(
+        agent="codex", run_id="agentrun:parallel-test", transport="chat"
+    )
     try:
-        with patch.object(driver, "_chat", side_effect=chat), bind_agent_run_scope(run_scope):
+        with (
+            patch.object(driver, "_chat", side_effect=chat),
+            bind_agent_run_scope(run_scope),
+        ):
             result = driver.run(
                 _prompt("leia os dois arquivos"),
                 tool_executor=executor,
@@ -1574,11 +1950,13 @@ def test_run_keeps_mutating_tool_batch_serial(tmp_path):
                 "content": str(index),
                 "replace_existing": True,
             },
-            "raw_arguments": json.dumps({
-                "path": f"file-{index}.txt",
-                "content": str(index),
-                "replace_existing": True,
-            }),
+            "raw_arguments": json.dumps(
+                {
+                    "path": f"file-{index}.txt",
+                    "content": str(index),
+                    "replace_existing": True,
+                }
+            ),
             "argument_error": None,
         }
         for index in range(2)
@@ -1639,7 +2017,9 @@ def test_run_sanitizes_intermediate_tool_text(tmp_path):
     )
 
     assert result == "Concluído."
-    second_messages = mock_client.chat.completions.create.call_args_list[1].kwargs["messages"]
+    second_messages = mock_client.chat.completions.create.call_args_list[1].kwargs[
+        "messages"
+    ]
     assistant = next(
         message for message in second_messages if message.get("role") == "assistant"
     )
@@ -1657,13 +2037,21 @@ def test_run_tool_loop_sends_tool_result_message():
     mock_client.chat.completions.create.side_effect = [resp_1, resp_2]
 
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
-    mock_executor.execute.return_value = ToolResult(ok=True, tool_name="run_shell", content="file.py")
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
+    mock_executor.execute.return_value = ToolResult(
+        ok=True, tool_name="run_shell", content="file.py"
+    )
 
     driver.run(_prompt("liste arquivos"), tool_executor=mock_executor)
 
-    second_call_messages = mock_client.chat.completions.create.call_args_list[1][1]["messages"]
+    second_call_messages = mock_client.chat.completions.create.call_args_list[1][1][
+        "messages"
+    ]
     tool_result_msg = next(m for m in second_call_messages if m.get("role") == "tool")
     assert tool_result_msg["tool_call_id"] == tc_id
     payload = json.loads(tool_result_msg["content"])
@@ -1711,7 +2099,9 @@ def test_run_invalid_json_returns_tool_error_and_allows_model_correction():
     assert [item.error_type for item in observed_results] == ["validation", "none"]
     assert observed_results[0].data == {"tool_call_id": "call_invalid"}
 
-    correction_messages = mock_client.chat.completions.create.call_args_list[1].kwargs["messages"]
+    correction_messages = mock_client.chat.completions.create.call_args_list[1].kwargs[
+        "messages"
+    ]
     invalid_assistant = next(
         message
         for message in correction_messages
@@ -1760,15 +2150,22 @@ def test_run_invalid_json_preserves_valid_calls_from_same_turn():
     mock_executor.execute.assert_called_once()
     assert mock_executor.execute.call_args.args[0].call_id == "call_good"
 
-    follow_up_messages = mock_client.chat.completions.create.call_args_list[1].kwargs["messages"]
+    follow_up_messages = mock_client.chat.completions.create.call_args_list[1].kwargs[
+        "messages"
+    ]
     assistant = next(
         message
         for message in follow_up_messages
         if message.get("role") == "assistant" and message.get("tool_calls")
     )
     assert [call["id"] for call in assistant["tool_calls"]] == ["call_bad", "call_good"]
-    tool_messages = [message for message in follow_up_messages if message.get("role") == "tool"]
-    assert [message["tool_call_id"] for message in tool_messages] == ["call_bad", "call_good"]
+    tool_messages = [
+        message for message in follow_up_messages if message.get("role") == "tool"
+    ]
+    assert [message["tool_call_id"] for message in tool_messages] == [
+        "call_bad",
+        "call_good",
+    ]
     assert json.loads(tool_messages[0]["content"])["error_type"] == "validation"
     assert json.loads(tool_messages[1]["content"])["ok"] is True
 
@@ -1792,9 +2189,15 @@ def test_run_tool_loop_does_not_repeat_budget_between_regular_hops():
     mock_client.chat.completions.create.side_effect = side_effect
 
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
-    mock_executor.execute.return_value = ToolResult(ok=True, tool_name="run_shell", content="file.py")
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
+    mock_executor.execute.return_value = ToolResult(
+        ok=True, tool_name="run_shell", content="file.py"
+    )
 
     driver.run(_prompt("liste arquivos"), tool_executor=mock_executor)
 
@@ -1806,13 +2209,12 @@ def test_run_tool_loop_does_not_repeat_budget_between_regular_hops():
     )
     for messages in observed:
         assert [
-            message["content"]
-            for message in messages
-            if message.get("role") == "user"
+            message["content"] for message in messages if message.get("role") == "user"
         ] == ["liste arquivos"]
         serialized = json.dumps(messages, ensure_ascii=False)
         assert "max_model_requests" not in serialized
         assert "remaining_model_requests" not in serialized
+
 
 def test_run_tool_loop_uses_minimal_prompt_payload_and_valid_json():
     """Verifica que Test run tool loop uses minimal prompt payload and valid json."""
@@ -1826,8 +2228,12 @@ def test_run_tool_loop_uses_minimal_prompt_payload_and_valid_json():
     mock_client.chat.completions.create.side_effect = [resp_1, resp_2]
 
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
     mock_executor.execute.return_value = ToolResult(
         ok=False,
         tool_name="run_shell",
@@ -1840,11 +2246,21 @@ def test_run_tool_loop_uses_minimal_prompt_payload_and_valid_json():
 
     driver.run(_prompt("liste arquivos"), tool_executor=mock_executor)
 
-    second_call_messages = mock_client.chat.completions.create.call_args_list[1][1]["messages"]
+    second_call_messages = mock_client.chat.completions.create.call_args_list[1][1][
+        "messages"
+    ]
     tool_result_msg = next(m for m in second_call_messages if m.get("role") == "tool")
     payload = json.loads(tool_result_msg["content"])
 
-    assert set(payload) == {"ok", "content", "error", "error_type", "hint", "truncated", "exit_code"}
+    assert set(payload) == {
+        "ok",
+        "content",
+        "error",
+        "error_type",
+        "hint",
+        "truncated",
+        "exit_code",
+    }
     assert payload["ok"] is False
     assert payload["error_type"] == "generic"
     assert payload["hint"] is None
@@ -1870,9 +2286,15 @@ def test_run_tool_loop_prunes_messages_between_hops():
     mock_client.chat.completions.create.side_effect = side_effect
 
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
-    mock_executor.execute.return_value = ToolResult(ok=True, tool_name="run_shell", content="file.py")
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
+    mock_executor.execute.return_value = ToolResult(
+        ok=True, tool_name="run_shell", content="file.py"
+    )
 
     driver.run(_prompt("liste arquivos"), tool_executor=mock_executor)
 
@@ -1922,7 +2344,9 @@ def test_run_rate_limit_raises_transient_error():
 
 def test_api_retry_after_accepts_http_date():
     retry_at = datetime.now(timezone.utc) + timedelta(seconds=30)
-    exc = SimpleNamespace(headers={"retry-after": format_datetime(retry_at, usegmt=True)})
+    exc = SimpleNamespace(
+        headers={"retry-after": format_datetime(retry_at, usegmt=True)}
+    )
 
     delay = _api_retry_after(exc)
 
@@ -1976,7 +2400,9 @@ def test_run_timeout_raises_transient_error():
 
     driver, mock_client = _make_driver()
     request = httpx.Request("POST", "http://localhost/v1/chat/completions")
-    mock_client.chat.completions.create.side_effect = openai.APITimeoutError(request=request)
+    mock_client.chat.completions.create.side_effect = openai.APITimeoutError(
+        request=request
+    )
 
     with pytest.raises(TransientAPIError) as exc_info:
         driver.run(_prompt(), tool_executor=None)
@@ -2111,8 +2537,13 @@ def test_driver_repl_probe_backend_success():
     fake_response.__enter__.return_value.status = 200
     fake_response.__exit__.return_value = False
 
-    with patch("quimera.runtime.drivers.repl.urllib_request.urlopen", return_value=fake_response), \
-            patch("quimera.runtime.drivers.repl.OpenAICompatDriver"):
+    with (
+        patch(
+            "quimera.runtime.drivers.repl.urllib_request.urlopen",
+            return_value=fake_response,
+        ),
+        patch("quimera.runtime.drivers.repl.OpenAICompatDriver"),
+    ):
         repl = DriverRepl(
             "ollama-qwen",
             get_profile=lambda name: fake_profile if name == "ollama-qwen" else None,
@@ -2131,11 +2562,13 @@ def test_driver_repl_probe_backend_unavailable_raises_clear_error():
         api_key_env=None,
     )
 
-    with patch("quimera.runtime.drivers.repl.OpenAICompatDriver"), \
-            patch(
-                "quimera.runtime.drivers.repl.urllib_request.urlopen",
-                side_effect=OSError("connection refused"),
-            ):
+    with (
+        patch("quimera.runtime.drivers.repl.OpenAICompatDriver"),
+        patch(
+            "quimera.runtime.drivers.repl.urllib_request.urlopen",
+            side_effect=OSError("connection refused"),
+        ),
+    ):
         repl = DriverRepl(
             "ollama-qwen",
             get_profile=lambda name: fake_profile if name == "ollama-qwen" else None,
@@ -2162,17 +2595,21 @@ def test_driver_repl_run_uses_prompt_from_config_name():
         base_url="http://localhost:11434/v1",
         api_key_env=None,
     )
-    with patch("quimera.runtime.drivers.repl.OpenAICompatDriver"), \
-            patch.object(DriverRepl, "_load_user_name_from_config", return_value="Alex"):
+    with (
+        patch("quimera.runtime.drivers.repl.OpenAICompatDriver"),
+        patch.object(DriverRepl, "_load_user_name_from_config", return_value="Alex"),
+    ):
         repl = DriverRepl(
             "ollama-qwen",
             get_profile=lambda name: fake_profile if name == "ollama-qwen" else None,
             all_profiles=lambda: [fake_profile],
         )
 
-    with patch.object(repl, "ensure_backend_available"), \
-            patch("builtins.input", side_effect=EOFError) as mock_input, \
-            patch("builtins.print"):
+    with (
+        patch.object(repl, "ensure_backend_available"),
+        patch("builtins.input", side_effect=EOFError) as mock_input,
+        patch("builtins.print"),
+    ):
         repl.run()
 
     mock_input.assert_called_once_with("Alex: ")
@@ -2189,9 +2626,11 @@ def test_driver_repl_with_input_gate_uses_gate_for_prompt_and_approval_handler()
     )
     gate = MagicMock(side_effect=EOFError)
 
-    with patch("quimera.runtime.drivers.repl.OpenAICompatDriver"), \
-            patch("quimera.runtime.drivers.repl.ApprovalManager") as mock_approval_handler, \
-            patch.object(DriverRepl, "_load_user_name_from_config", return_value="Alex"):
+    with (
+        patch("quimera.runtime.drivers.repl.OpenAICompatDriver"),
+        patch("quimera.runtime.drivers.repl.ApprovalManager") as mock_approval_handler,
+        patch.object(DriverRepl, "_load_user_name_from_config", return_value="Alex"),
+    ):
         repl = DriverRepl(
             "ollama-qwen",
             get_profile=lambda name: fake_profile if name == "ollama-qwen" else None,
@@ -2202,9 +2641,14 @@ def test_driver_repl_with_input_gate_uses_gate_for_prompt_and_approval_handler()
     first_call = mock_approval_handler.call_args_list[0]
     assert first_call[1].get("input_gate") is gate
 
-    with patch.object(repl, "ensure_backend_available"), \
-            patch("builtins.input", side_effect=AssertionError("input() não deveria ser chamado")), \
-            patch("builtins.print"):
+    with (
+        patch.object(repl, "ensure_backend_available"),
+        patch(
+            "builtins.input",
+            side_effect=AssertionError("input() não deveria ser chamado"),
+        ),
+        patch("builtins.print"),
+    ):
         repl.run()
 
     gate.assert_called_once_with("Alex: ")
@@ -2221,8 +2665,10 @@ def test_driver_repl_with_input_gate_executes_regular_message_flow():
     )
     gate = MagicMock(side_effect=["mensagem teste", "exit"])
 
-    with patch("quimera.runtime.drivers.repl.OpenAICompatDriver"), \
-            patch.object(DriverRepl, "_load_user_name_from_config", return_value="Alex"):
+    with (
+        patch("quimera.runtime.drivers.repl.OpenAICompatDriver"),
+        patch.object(DriverRepl, "_load_user_name_from_config", return_value="Alex"),
+    ):
         repl = DriverRepl(
             "ollama-qwen",
             get_profile=lambda name: fake_profile if name == "ollama-qwen" else None,
@@ -2230,10 +2676,12 @@ def test_driver_repl_with_input_gate_executes_regular_message_flow():
             input_gate=gate,
         )
 
-    with patch.object(repl, "ensure_backend_available"), \
-            patch.object(repl, "_connection_has_changed", return_value=False), \
-            patch.object(repl.driver, "run", return_value="ok") as mock_run, \
-            patch("builtins.print"):
+    with (
+        patch.object(repl, "ensure_backend_available"),
+        patch.object(repl, "_connection_has_changed", return_value=False),
+        patch.object(repl.driver, "run", return_value="ok") as mock_run,
+        patch("builtins.print"),
+    ):
         repl.run()
 
     mock_run.assert_called_once_with(
@@ -2283,7 +2731,9 @@ def test_resolve_profile_connection_and_driver_with_fallbacks():
             supports_native_tools=True,
         )
     )
-    assert isinstance(_resolve_profile_connection(profile_with_resolver), OpenAIConnection)
+    assert isinstance(
+        _resolve_profile_connection(profile_with_resolver), OpenAIConnection
+    )
 
     profile_non_cli = SimpleNamespace(
         driver="openai_compat",
@@ -2312,7 +2762,9 @@ def test_driver_repl_init_fails_when_profile_not_found_with_compat_list():
         base_url="http://localhost:11434/v1",
         api_key_env=None,
     )
-    with pytest.raises(ValueError, match="Profiles openai_compat disponíveis: ollama-qwen"):
+    with pytest.raises(
+        ValueError, match="Profiles openai_compat disponíveis: ollama-qwen"
+    ):
         DriverRepl(
             "missing",
             get_profile=lambda _: None,
@@ -2322,7 +2774,9 @@ def test_driver_repl_init_fails_when_profile_not_found_with_compat_list():
 
 def test_driver_repl_init_rejects_cli_profiles():
     """Verifica que Test driver repl init rejects cli profiles."""
-    cli_profile = SimpleNamespace(name="claude", driver="cli", model=None, base_url=None, api_key_env=None)
+    cli_profile = SimpleNamespace(
+        name="claude", driver="cli", model=None, base_url=None, api_key_env=None
+    )
     with pytest.raises(ValueError, match="driver='cli'"):
         DriverRepl(
             "claude",
@@ -2341,7 +2795,10 @@ def test_driver_repl_load_user_name_from_config_falls_back_to_default():
     """Verifica que Test driver repl load user name from config falls back to default."""
     from quimera.config import DEFAULT_USER_NAME
 
-    with patch("quimera.runtime.drivers.repl.find_base_writable", side_effect=RuntimeError("boom")):
+    with patch(
+        "quimera.runtime.drivers.repl.find_base_writable",
+        side_effect=RuntimeError("boom"),
+    ):
         assert DriverRepl._load_user_name_from_config() == DEFAULT_USER_NAME
 
 
@@ -2359,8 +2816,10 @@ def test_driver_repl_connection_signature_tracks_full_connection_and_nested_body
         tool_use_reliability="medium",
         effective_connection=lambda: connection,
     )
-    with patch("quimera.runtime.drivers.repl.OpenAICompatDriver"), \
-            patch.dict("os.environ", {"MY_TEST_API_KEY": "k1"}, clear=False):
+    with (
+        patch("quimera.runtime.drivers.repl.OpenAICompatDriver"),
+        patch.dict("os.environ", {"MY_TEST_API_KEY": "k1"}, clear=False),
+    ):
         repl = DriverRepl(
             "ollama-qwen",
             get_profile=lambda _: profile,
@@ -2395,10 +2854,13 @@ def test_driver_repl_reload_forwards_limits_and_closes_previous_driver():
     first = MagicMock()
     second = MagicMock()
 
-    with patch(
-        "quimera.runtime.drivers.repl.OpenAICompatDriver",
-        side_effect=[first, second],
-    ) as driver_cls, patch.dict("os.environ", {"TEST_KEY": "secret"}, clear=False):
+    with (
+        patch(
+            "quimera.runtime.drivers.repl.OpenAICompatDriver",
+            side_effect=[first, second],
+        ) as driver_cls,
+        patch.dict("os.environ", {"TEST_KEY": "secret"}, clear=False),
+    ):
         repl = DriverRepl(
             "openai-test",
             get_profile=lambda _: profile,
@@ -2456,8 +2918,13 @@ def test_driver_repl_backend_probe_handles_status_and_http_errors():
     bad_response.__enter__.return_value.status = 503
     bad_response.__exit__.return_value = False
 
-    with patch("quimera.runtime.drivers.repl.OpenAICompatDriver"), \
-            patch("quimera.runtime.drivers.repl.urllib_request.urlopen", return_value=bad_response):
+    with (
+        patch("quimera.runtime.drivers.repl.OpenAICompatDriver"),
+        patch(
+            "quimera.runtime.drivers.repl.urllib_request.urlopen",
+            return_value=bad_response,
+        ),
+    ):
         repl = DriverRepl(
             "ollama-qwen",
             get_profile=lambda _: profile,
@@ -2475,8 +2942,12 @@ def test_driver_repl_backend_probe_handles_status_and_http_errors():
         hdrs=None,
         fp=None,
     )
-    with patch("quimera.runtime.drivers.repl.OpenAICompatDriver"), \
-            patch("quimera.runtime.drivers.repl.urllib_request.urlopen", side_effect=http_404):
+    with (
+        patch("quimera.runtime.drivers.repl.OpenAICompatDriver"),
+        patch(
+            "quimera.runtime.drivers.repl.urllib_request.urlopen", side_effect=http_404
+        ),
+    ):
         repl = DriverRepl(
             "ollama-qwen",
             get_profile=lambda _: profile,
@@ -2491,8 +2962,12 @@ def test_driver_repl_backend_probe_handles_status_and_http_errors():
         hdrs=None,
         fp=None,
     )
-    with patch("quimera.runtime.drivers.repl.OpenAICompatDriver"), \
-            patch("quimera.runtime.drivers.repl.urllib_request.urlopen", side_effect=http_500):
+    with (
+        patch("quimera.runtime.drivers.repl.OpenAICompatDriver"),
+        patch(
+            "quimera.runtime.drivers.repl.urllib_request.urlopen", side_effect=http_500
+        ),
+    ):
         repl = DriverRepl(
             "ollama-qwen",
             get_profile=lambda _: profile,
@@ -2518,13 +2993,17 @@ def test_driver_repl_probe_uses_executor_toggle():
             all_profiles=lambda: [profile],
         )
 
-    with patch.object(repl, "ensure_backend_available"), \
-            patch.object(repl.driver, "run", return_value="ok") as mock_run:
+    with (
+        patch.object(repl, "ensure_backend_available"),
+        patch.object(repl.driver, "run", return_value="ok") as mock_run,
+    ):
         assert repl.probe("prompt", use_tools=False) == "ok"
     assert mock_run.call_args.kwargs["tool_executor"] is None
 
-    with patch.object(repl, "ensure_backend_available"), \
-            patch.object(repl.driver, "run", return_value="ok") as mock_run:
+    with (
+        patch.object(repl, "ensure_backend_available"),
+        patch.object(repl.driver, "run", return_value="ok") as mock_run,
+    ):
         assert repl.probe("prompt", use_tools=True) == "ok"
     assert mock_run.call_args.kwargs["tool_executor"] is repl.tool_executor
 
@@ -2538,18 +3017,22 @@ def test_driver_repl_run_one_shot_and_interactive_commands():
         base_url="http://localhost:11434/v1",
         api_key_env=None,
     )
-    gate = MagicMock(side_effect=[
-        "   ",
-        "/sem-tools",
-        "msg-sem",
-        "/tools",
-        "/info",
-        "/reload",
-        "msg-normal",
-        "exit",
-    ])
-    with patch("quimera.runtime.drivers.repl.OpenAICompatDriver"), \
-            patch.object(DriverRepl, "_load_user_name_from_config", return_value="Alex"):
+    gate = MagicMock(
+        side_effect=[
+            "   ",
+            "/sem-tools",
+            "msg-sem",
+            "/tools",
+            "/info",
+            "/reload",
+            "msg-normal",
+            "exit",
+        ]
+    )
+    with (
+        patch("quimera.runtime.drivers.repl.OpenAICompatDriver"),
+        patch.object(DriverRepl, "_load_user_name_from_config", return_value="Alex"),
+    ):
         repl = DriverRepl(
             "ollama-qwen",
             get_profile=lambda _: profile,
@@ -2557,17 +3040,21 @@ def test_driver_repl_run_one_shot_and_interactive_commands():
             input_gate=gate,
         )
 
-    with patch.object(repl, "ensure_backend_available"), \
-            patch.object(repl, "probe", return_value=None) as mock_probe, \
-            patch("builtins.print"):
+    with (
+        patch.object(repl, "ensure_backend_available"),
+        patch.object(repl, "probe", return_value=None) as mock_probe,
+        patch("builtins.print"),
+    ):
         repl.run(one_shot_prompt="hello")
     mock_probe.assert_called_once_with("hello")
 
-    with patch.object(repl, "ensure_backend_available"), \
-            patch.object(repl, "_update_driver") as mock_update_driver, \
-            patch.object(repl, "_connection_has_changed", side_effect=[True, False]), \
-            patch.object(repl.driver, "run", side_effect=[None, "ok"]) as mock_run, \
-            patch("builtins.print") as mock_print:
+    with (
+        patch.object(repl, "ensure_backend_available"),
+        patch.object(repl, "_update_driver") as mock_update_driver,
+        patch.object(repl, "_connection_has_changed", side_effect=[True, False]),
+        patch.object(repl.driver, "run", side_effect=[None, "ok"]) as mock_run,
+        patch("builtins.print") as mock_print,
+    ):
         repl.run()
 
     assert mock_run.call_args_list[0].kwargs["tool_executor"] is None
@@ -2590,9 +3077,15 @@ def test_run_max_hops_gets_final_toolless_response():
     mock_client.chat.completions.create.side_effect = response_for_request
 
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
-    mock_executor.execute.return_value = ToolResult(ok=True, tool_name="run_shell", content="ok")
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
+    mock_executor.execute.return_value = ToolResult(
+        ok=True, tool_name="run_shell", content="ok"
+    )
 
     expected_hops = MAX_TOOL_HOPS_BY_RELIABILITY["medium"]
     driver.tool_use_reliability = "medium"
@@ -2618,6 +3111,7 @@ def test_run_max_hops_gets_final_toolless_response():
     assert {"role": "user", "content": "prompt"} in final_request["messages"]
     assert abort_reasons == ["max_tool_hops"]
 
+
 def test_run_low_reliability_uses_lower_max_hops():
     """Verifica que Test run low reliability uses lower max hops."""
     driver, mock_client = _make_driver()
@@ -2630,13 +3124,22 @@ def test_run_low_reliability_uses_lower_max_hops():
     mock_client.chat.completions.create.side_effect = always_tool_response
 
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
-    mock_executor.execute.return_value = ToolResult(ok=True, tool_name="run_shell", content="ok")
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
+    mock_executor.execute.return_value = ToolResult(
+        ok=True, tool_name="run_shell", content="ok"
+    )
 
     result = driver.run(_prompt(), tool_executor=mock_executor)
     assert result is not None
-    assert mock_client.chat.completions.create.call_count == MAX_TOOL_HOPS_BY_RELIABILITY["low"] + 1
+    assert (
+        mock_client.chat.completions.create.call_count
+        == MAX_TOOL_HOPS_BY_RELIABILITY["low"] + 1
+    )
     assert "tools" not in mock_client.chat.completions.create.call_args_list[-1].kwargs
 
 
@@ -2655,8 +3158,12 @@ def test_run_aborts_on_repeated_policy_error_for_all_reliabilities():
         ]
 
         mock_executor = MagicMock()
-        mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-        mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
+        mock_executor.config = SimpleNamespace(
+            db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+        )
+        mock_executor.registry.names.return_value = [
+            s["function"]["name"] for s in TOOL_SCHEMAS
+        ]
         mock_executor.execute.side_effect = [
             ToolResult(
                 ok=False,
@@ -2726,18 +3233,26 @@ def test_run_does_not_abort_on_different_policy_error_signatures():
     ]
 
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
     mock_executor.execute.side_effect = [
         ToolResult(
             ok=False,
             tool_name="run_shell",
-            error=ToolPolicyViolationError("Comando bloqueado: operador de encadeamento proibido: '&&'"),
+            error=ToolPolicyViolationError(
+                "Comando bloqueado: operador de encadeamento proibido: '&&'"
+            ),
         ),
         ToolResult(
             ok=False,
             tool_name="run_shell",
-            error=ToolPolicyViolationError("Comando bloqueado: operador de encadeamento proibido: ';'"),
+            error=ToolPolicyViolationError(
+                "Comando bloqueado: operador de encadeamento proibido: ';'"
+            ),
         ),
     ]
 
@@ -2763,8 +3278,12 @@ def test_run_allows_same_policy_signature_before_threshold():
     ]
 
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
     mock_executor.execute.side_effect = [
         ToolResult(
             ok=False,
@@ -2788,18 +3307,23 @@ def test_run_reports_tool_abort_callback():
     threshold = get_invalid_tool_loop_threshold("high")
     tc = _make_tool_call("c", "bad_tool", '{"path":"x"}')
     mock_client.chat.completions.create.side_effect = [
-        _make_streaming_response(content="", tool_calls=[tc])
-        for _ in range(threshold)
+        _make_streaming_response(content="", tool_calls=[tc]) for _ in range(threshold)
     ]
 
     mock_executor = MagicMock()
-    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
+    mock_executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
     mock_executor.execute.side_effect = [
         ToolResult(
             ok=False,
             tool_name="bad_tool",
-            error=ToolPolicyViolationError("Comando bloqueado: operador de encadeamento proibido: ';'"),
+            error=ToolPolicyViolationError(
+                "Comando bloqueado: operador de encadeamento proibido: ';'"
+            ),
         )
         for _ in range(threshold)
     ]
@@ -2812,6 +3336,7 @@ def test_run_reports_tool_abort_callback():
 # ---------------------------------------------------------------------------
 # Testes de AgentClient dispatch
 # ---------------------------------------------------------------------------
+
 
 def test_agent_client_dispatches_api_driver():
     """AgentClient.call() deve chamar _call_api() para profiles com driver != 'cli'."""
@@ -2848,8 +3373,10 @@ def test_agent_client_passes_tool_use_reliability_to_api_driver():
         supports_tools=True,
     )
 
-    with patch("quimera.profiles.get", return_value=profile), \
-            patch("quimera.agents.client.OpenAICompatDriver") as mock_driver_cls:
+    with (
+        patch("quimera.profiles.get", return_value=profile),
+        patch("quimera.agents.client.OpenAICompatDriver") as mock_driver_cls,
+    ):
         mock_driver = MagicMock()
         mock_driver.run.return_value = "ok"
         mock_driver_cls.return_value = mock_driver
@@ -2900,9 +3427,11 @@ def test_agent_client_mock_profile_driver_uses_cli():
 # Testes de cancelamento cooperativo no driver
 # ---------------------------------------------------------------------------
 
+
 def test_run_cancel_event_between_hops():
     """Driver retorna None quando cancel_event é acionado após o primeiro hop."""
     import threading
+
     driver, mock_client = _make_driver()
     tc = _make_tool_call("c", "run_shell", '{"command":"ls"}')
     cancel_event = threading.Event()
@@ -2918,10 +3447,16 @@ def test_run_cancel_event_between_hops():
 
     mock_executor = MagicMock()
     mock_executor.config = SimpleNamespace(db_path="/tmp/t.db", workspace_root="/tmp")
-    mock_executor.registry.names.return_value = [s["function"]["name"] for s in TOOL_SCHEMAS]
-    mock_executor.execute.return_value = ToolResult(ok=True, tool_name="run_shell", content="ok")
+    mock_executor.registry.names.return_value = [
+        s["function"]["name"] for s in TOOL_SCHEMAS
+    ]
+    mock_executor.execute.return_value = ToolResult(
+        ok=True, tool_name="run_shell", content="ok"
+    )
 
-    result = driver.run(_prompt(), tool_executor=mock_executor, cancel_event=cancel_event)
+    result = driver.run(
+        _prompt(), tool_executor=mock_executor, cancel_event=cancel_event
+    )
 
     assert result is None
     # Apenas um hop: o cancelamento é checado no início do hop seguinte
@@ -2931,6 +3466,7 @@ def test_run_cancel_event_between_hops():
 def test_run_cancel_event_in_streaming():
     """Driver interrompe streaming e retorna texto parcial quando cancel_event é acionado."""
     import threading
+
     driver, mock_client = _make_driver()
     cancel_event = threading.Event()
 
@@ -2958,6 +3494,7 @@ def test_run_no_cancel_event_behaves_normally():
 def test_run_cancel_event_not_set_completes_normally():
     """cancel_event fornecido mas não acionado não interfere na execução."""
     import threading
+
     driver, mock_client = _make_driver()
     cancel_event = threading.Event()  # nunca acionado
     _setup_stream(mock_client, [_make_chunk(content="ok")])
@@ -2969,6 +3506,7 @@ def test_run_cancel_event_not_set_completes_normally():
 # ---------------------------------------------------------------------------
 # Testes de ExecutionProfile com driver de API
 # ---------------------------------------------------------------------------
+
 
 def test_agent_profile_api_defaults():
     """Verifica que Test agent profile api defaults."""
@@ -3006,6 +3544,7 @@ def test_agent_profile_cli_defaults():
 # Testes de regressão: perfis existentes ainda funcionam
 # ---------------------------------------------------------------------------
 
+
 def test_existing_profiles_still_register():
     """Verifica que os perfis embutidos continuam registrados."""
     import quimera.profiles.claude  # noqa: F401
@@ -3028,9 +3567,11 @@ def test_existing_profiles_still_register():
 # Testes de semáforo de rate-limit (fix #14)
 # ---------------------------------------------------------------------------
 
+
 def test_default_max_connections_is_positive():
     """DEFAULT_MAX_CONNECTIONS deve ser um inteiro positivo."""
     from quimera.runtime.drivers.openai_compat import DEFAULT_MAX_CONNECTIONS
+
     assert isinstance(DEFAULT_MAX_CONNECTIONS, int)
     assert DEFAULT_MAX_CONNECTIONS > 0
 
@@ -3038,6 +3579,7 @@ def test_default_max_connections_is_positive():
 def test_driver_has_instance_semaphore():
     """OpenAICompatDriver expõe o semáforo usado para limitar o backend."""
     import threading
+
     driver, _ = _make_driver()
     assert hasattr(driver, "_semaphore")
     assert isinstance(driver._semaphore, threading.Semaphore)
@@ -3046,6 +3588,7 @@ def test_driver_has_instance_semaphore():
 def test_semaphore_initial_value_equals_max_connections():
     """Valor inicial do semáforo deve corresponder a max_connections passado."""
     from quimera.runtime.drivers.openai_compat import DEFAULT_MAX_CONNECTIONS
+
     driver, _ = _make_driver()
     assert driver._semaphore._value == DEFAULT_MAX_CONNECTIONS
 
@@ -3071,7 +3614,10 @@ def test_concurrent_runs_block_at_max_connections():
     """Chamadas concorrentes além de max_connections devem esperar."""
     import threading
     import time
-    driver, mock_client = _make_driver(model="model-x", base_url="http://localhost:1/v1")
+
+    driver, mock_client = _make_driver(
+        model="model-x", base_url="http://localhost:1/v1"
+    )
 
     # Permite apenas 1 conexão simultânea
     driver._semaphore = threading.Semaphore(1)
@@ -3126,7 +3672,9 @@ def test_concurrent_runs_block_at_max_connections():
 
     # A segunda thread levou pelo menos 0.2s (esperou no semáforo)
     elapsed = time.monotonic() - t2_start
-    assert elapsed >= 0.15, f"Segunda thread não deveria ter sido bloqueada no semáforo ({elapsed:.2f}s)"
+    assert elapsed >= 0.15, (
+        f"Segunda thread não deveria ter sido bloqueada no semáforo ({elapsed:.2f}s)"
+    )
 
 
 def test_run_cancel_event_during_semaphore_wait_returns_none_without_leaking_permit():
@@ -3200,8 +3748,12 @@ def test_semaphore_is_shared_for_same_backend_even_with_different_models():
 
 def test_semaphore_is_shared_for_same_backend_even_with_different_limits():
     """max_connections diferente não pode multiplicar o limite do mesmo backend."""
-    driver1, _ = _make_driver(model="model-a", base_url="http://localhost:1/v1", max_connections=1)
-    driver2, _ = _make_driver(model="model-a", base_url="http://localhost:1/v1", max_connections=8)
+    driver1, _ = _make_driver(
+        model="model-a", base_url="http://localhost:1/v1", max_connections=1
+    )
+    driver2, _ = _make_driver(
+        model="model-a", base_url="http://localhost:1/v1", max_connections=8
+    )
 
     assert driver1._semaphore is driver2._semaphore
     assert driver1._semaphore._value == 1
@@ -3209,8 +3761,12 @@ def test_semaphore_is_shared_for_same_backend_even_with_different_limits():
 
 def test_semaphore_uses_most_restrictive_limit_independent_of_creation_order():
     """Criar primeiro com limite alto e depois com baixo ainda deve apertar para o menor."""
-    driver1, _ = _make_driver(model="model-a", base_url="http://localhost:1/v1", max_connections=8)
-    driver2, _ = _make_driver(model="model-a", base_url="http://localhost:1/v1", max_connections=1)
+    driver1, _ = _make_driver(
+        model="model-a", base_url="http://localhost:1/v1", max_connections=8
+    )
+    driver2, _ = _make_driver(
+        model="model-a", base_url="http://localhost:1/v1", max_connections=1
+    )
 
     assert driver1._semaphore is driver2._semaphore
     assert driver1._semaphore._value == 1
@@ -3281,6 +3837,7 @@ def test_semaphore_is_independent_for_different_backend():
 # Orçamento de requests e concorrência entre requests/tool execution
 # ---------------------------------------------------------------------------
 
+
 def test_run_releases_backend_slot_while_tool_executes():
     """Tool local bloqueante não deve reter o slot HTTP do backend."""
     driver, mock_client = _make_driver(max_connections=1)
@@ -3309,7 +3866,9 @@ def test_run_releases_backend_slot_while_tool_executes():
     mock_client.chat.completions.create.side_effect = create
 
     executor = MagicMock()
-    executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
+    executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
     executor.registry.names.return_value = ["read_file"]
 
     def execute(*_args, **_kwargs):
@@ -3356,9 +3915,13 @@ def test_run_reserves_final_response_when_model_request_budget_ends_tools():
     )
 
     executor = MagicMock()
-    executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
+    executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
     executor.registry.names.return_value = ["read_file"]
-    executor.execute.return_value = ToolResult(ok=True, tool_name="read_file", content="ok")
+    executor.execute.return_value = ToolResult(
+        ok=True, tool_name="read_file", content="ok"
+    )
     abort_reasons = []
 
     result = driver.run(
@@ -3383,13 +3946,16 @@ def test_run_reserves_final_response_when_model_request_budget_ends_tools():
     assert abort_reasons == ["max_model_requests"]
     executor.execute.assert_not_called()
 
+
 def test_run_exposes_effective_tool_budget_without_model_request_budget():
     driver, mock_client = _make_driver(max_model_requests=7)
     mock_client.chat.completions.create.return_value = _make_streaming_response(
         content="ok", tool_calls=None
     )
     executor = MagicMock()
-    executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace_root="/tmp/workspace")
+    executor.config = SimpleNamespace(
+        db_path="/tmp/tasks.db", workspace_root="/tmp/workspace"
+    )
     executor.registry.names.return_value = ["read_file"]
 
     assert driver.run(_prompt(), tool_executor=executor) == "ok"
@@ -3401,6 +3967,7 @@ def test_run_exposes_effective_tool_budget_without_model_request_budget():
     assert "até 6 rodadas" in serialized
     assert "max_model_requests" not in serialized
     assert "remaining_model_requests" not in serialized
+
 
 def test_context_pruning_preserves_current_user_and_drops_old_conversation():
     messages = [
@@ -3415,13 +3982,17 @@ def test_context_pruning_preserves_current_user_and_drops_old_conversation():
         [],
         context_window=2500,
         context_reserve_tokens=512,
-        extra_chars=100,
+        extra_tokens=100,
     )
 
     assert fits is True
     assert any(message.get("content") == "system rules" for message in pruned)
-    assert any(message.get("content") == "CURRENT REQUEST MUST STAY" for message in pruned)
-    assert not any(str(message.get("content", "")).startswith("old-user-") for message in pruned)
+    assert any(
+        message.get("content") == "CURRENT REQUEST MUST STAY" for message in pruned
+    )
+    assert not any(
+        str(message.get("content", "")).startswith("old-user-") for message in pruned
+    )
 
 
 def test_context_pruning_counts_tool_schemas_in_request_budget():
@@ -3429,7 +4000,9 @@ def test_context_pruning_counts_tool_schemas_in_request_budget():
         {"role": "system", "content": "rules"},
         {"role": "user", "content": "CURRENT"},
     ]
-    tools = [{"type": "function", "function": {"name": "large", "description": "z" * 9000}}]
+    tools = [
+        {"type": "function", "function": {"name": "large", "description": "z" * 9000}}
+    ]
 
     _pruned, fits = _prune_request_messages(
         messages,
@@ -3501,10 +4074,10 @@ def test_driver_splits_recent_conversation_independently_of_context_pruning():
     prompt = _rendered(
         '<header title="Identity">Usuario humano: ALEX</header>\n'
         '<recent_conversation title="Recent">\n'
-        '[ALEX]: old question\n'
-        '[AGENT]: old answer\n'
-        '[ALEX]: newer question\n'
-        '</recent_conversation>\n'
+        "[ALEX]: old question\n"
+        "[AGENT]: old answer\n"
+        "[ALEX]: newer question\n"
+        "</recent_conversation>\n"
         '<current_turn title="Current">do it now</current_turn>'
     )
 
@@ -3515,15 +4088,25 @@ def test_driver_splits_recent_conversation_independently_of_context_pruning():
     rolling_messages = rolling_driver._build_messages_from_prompt(prompt)
 
     assert [m["role"] for m in plain_messages][-4:] == [
-        "user", "assistant", "user", "user",
+        "user",
+        "assistant",
+        "user",
+        "user",
     ]
-    assert [m["role"] for m in rolling_messages][-4:] == ["user", "assistant", "user", "user"]
+    assert [m["role"] for m in rolling_messages][-4:] == [
+        "user",
+        "assistant",
+        "user",
+        "user",
+    ]
     assert rolling_messages[-1]["content"] == "do it now"
 
 
 def test_on_tool_result_prints_tool_error_message(capsys):
     _on_tool_result(
-        ToolResult(ok=False, tool_name="shell", error=ToolValidationError("comando vazio"))
+        ToolResult(
+            ok=False, tool_name="shell", error=ToolValidationError("comando vazio")
+        )
     )
     out = capsys.readouterr().out
     assert "shell" in out
@@ -3535,3 +4118,127 @@ def test_on_tool_result_keeps_printing_string_errors(capsys):
     out = capsys.readouterr().out
     assert "shell" in out
     assert "exit 1" in out
+
+
+def test_context_scaled_loop_budget_adapts_to_declared_window():
+    small = openai_compat_module._context_scaled_loop_budget(8_192, 1_024)
+    standard = openai_compat_module._context_scaled_loop_budget(128_000, 4_096)
+    large = openai_compat_module._context_scaled_loop_budget(256_000, 4_096)
+
+    assert small.max_tokens < standard.max_tokens
+    assert small.max_tokens <= (8_192 - 1_024) * 3 // 4
+    assert large.max_tokens > standard.max_tokens
+    assert small.max_tool_result_tokens < standard.max_tool_result_tokens
+    assert standard.max_chars == ToolLoopBudget().max_chars
+
+
+def test_context_scaled_loop_budget_preserves_explicit_backend_budget():
+    custom = ToolLoopBudget(max_messages=20, max_chars=10_000)
+    assert (
+        openai_compat_module._context_scaled_loop_budget(
+            8_192,
+            1_024,
+            custom,
+        )
+        is custom
+    )
+
+
+def test_compaction_preserves_both_ends_of_tool_results():
+    source = "BEGIN-" + ("middle-" * 300) + "-FINAL-DISCOVERY"
+    assistant = {"role": "assistant", "content": "assistant"}
+    tool_messages = [{"role": "tool", "tool_call_id": "call-1", "content": source}]
+
+    _compact_assistant, compacted = openai_compat_module._compact_pair(
+        assistant,
+        tool_messages,
+    )
+
+    compacted_content = compacted[0]["content"]
+    assert len(compacted_content) <= openai_compat_module._COMPACTED_TOOL_RESULT_CHARS
+    assert compacted_content.startswith("BEGIN-")
+    assert "-FINAL-DISCOVERY" in compacted_content
+    assert compacted_content.endswith(openai_compat_module._COMPACTION_NOTE)
+    assert (
+        openai_compat_module._compact_pair(
+            assistant,
+            compacted,
+        )[1]
+        == compacted
+    )
+
+
+class _CharacterTokenCounter:
+    def count_text(self, text):
+        return len(text)
+
+    def count_messages(self, messages):
+        return sum(
+            self.count_text(
+                json.dumps(m, ensure_ascii=False, default=str, separators=(",", ":"))
+            )
+            + 4
+            for m in messages
+        )
+
+    def count_tools(self, tools):
+        return (
+            self.count_text(
+                json.dumps(
+                    list(tools), ensure_ascii=False, default=str, separators=(",", ":")
+                )
+            )
+            + 8
+            if tools
+            else 0
+        )
+
+
+def test_tool_loop_compaction_uses_injected_token_counter():
+    counter = _CharacterTokenCounter()
+    messages = [
+        {"role": "system", "content": "rules"},
+        {
+            "role": "assistant",
+            "tool_calls": [
+                {
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": "{}"},
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "call-1",
+            "content": "BEGIN-" + "middle-" * 300 + "-FINAL",
+        },
+    ]
+    budget = ToolLoopBudget(
+        max_messages=20,
+        max_tokens=600,
+        recent_window_tokens=200,
+        max_tool_result_tokens=180,
+    )
+
+    pruned = _prune_tool_loop_messages(messages, budget, token_counter=counter)
+
+    tool_message = next(message for message in pruned if message.get("role") == "tool")
+    assert counter.count_text(tool_message["content"]) <= 180
+    assert "BEGIN-" in tool_message["content"]
+    assert "-FINAL" in tool_message["content"]
+
+
+def test_default_tiktoken_counter_estimates_messages_and_tool_schemas():
+    counter = openai_compat_module.DEFAULT_TOKEN_COUNTER
+    message = {"role": "user", "content": "Leia o arquivo e explique as alterações."}
+    tools = [
+        {
+            "type": "function",
+            "function": {"name": "read_file", "description": "Lê um arquivo."},
+        }
+    ]
+
+    assert counter.count_text(message["content"]) > 0
+    assert counter.count_messages([message]) > counter.count_text(message["content"])
+    assert counter.count_tools(tools) > 0

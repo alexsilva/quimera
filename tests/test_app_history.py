@@ -66,7 +66,7 @@ class TestAppHistory(unittest.TestCase):
         mock_ws_instance.tasks_db = Path("/tmp/quimera_test_tasks.db")
 
         with patch("quimera.app.bootstrap.wiring.create_executor"):
-            from quimera.app import QuimeraApp
+            from quimera.app.core import QuimeraApp
 
             app = QuimeraApp(
                 self.tmp_cwd,
@@ -116,7 +116,7 @@ class TestAppHistory(unittest.TestCase):
         mock_ws_instance.render_logs_dir = Path("/tmp/quimera_test_workspace/data/logs/render")
 
         with patch("quimera.app.bootstrap.wiring.create_executor"):
-            from quimera.app import QuimeraApp
+            from quimera.app.core import QuimeraApp
 
             app = QuimeraApp(
                 self.tmp_cwd,
@@ -165,7 +165,7 @@ class TestAppHistory(unittest.TestCase):
         mock_ws_instance.tasks_db = Path("/tmp/quimera_test_tasks.db")
 
         with patch("quimera.app.bootstrap.wiring.create_executor"):
-            from quimera.app import QuimeraApp
+            from quimera.app.core import QuimeraApp
 
             app = QuimeraApp(
                 self.tmp_cwd,

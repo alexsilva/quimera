@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from quimera.app import QuimeraApp
+from quimera.app.core import QuimeraApp
 from quimera.app.staging import merge_staging_to_workspace
 from quimera.app.protocol import AppProtocol
 from quimera.app.session import AppSessionServices, compute_history_hard_limit

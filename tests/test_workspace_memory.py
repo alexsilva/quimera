@@ -170,6 +170,72 @@ def test_legacy_file_prunes_expired_and_corrupted_entries(tmp_path: Path):
     assert set(on_disk["entries"]["todo"].keys()) == {"debug-checkbox"}
 
 
+def test_retrieve_pruning_bumps_revision_and_updated_at(tmp_path: Path):
+    memory_file = tmp_path / "memory.json"
+    _write_legacy_file(memory_file)
+    store = WorkspaceMemoryStore(memory_file)
+
+    result = store.retrieve(namespace=None, key=None, prefix=None, tags=None, limit=None)
+
+    on_disk = json.loads(memory_file.read_text(encoding="utf-8"))
+    assert result["revision"] == 8
+    assert on_disk["revision"] == 8
+    assert on_disk["updated_at"] != _LEGACY_FILE["updated_at"]
+
+
+def test_list_namespaces_persists_pruning_and_bumps_revision(tmp_path: Path):
+    memory_file = tmp_path / "memory.json"
+    _write_legacy_file(memory_file)
+    store = WorkspaceMemoryStore(memory_file)
+
+    result = store.list_namespaces()
+
+    on_disk = json.loads(memory_file.read_text(encoding="utf-8"))
+    assert result["revision"] == 8
+    assert on_disk["revision"] == 8
+    assert set(on_disk["entries"]["todo"]) == {"debug-checkbox"}
+
+
+def test_list_namespaces_persists_empty_namespace_cleanup(tmp_path: Path):
+    memory_file = tmp_path / "memory.json"
+    memory_file.write_text(
+        json.dumps({"revision": 2, "entries": {"empty": {}}}),
+        encoding="utf-8",
+    )
+    store = WorkspaceMemoryStore(memory_file)
+
+    result = store.list_namespaces()
+
+    on_disk = json.loads(memory_file.read_text(encoding="utf-8"))
+    assert result["revision"] == 3
+    assert result["namespaces"] == []
+    assert on_disk["entries"] == {}
+
+
+def test_naive_expiration_timestamp_is_interpreted_as_utc(tmp_path: Path):
+    memory_file = tmp_path / "memory.json"
+    legacy = {
+        "revision": 3,
+        "entries": {
+            "todo": {
+                "expired": {
+                    "namespace": "todo",
+                    "key": "expired",
+                    "value": 1,
+                    "expires_at": "2000-01-01T00:00:00",
+                }
+            }
+        },
+    }
+    memory_file.write_text(json.dumps(legacy), encoding="utf-8")
+    store = WorkspaceMemoryStore(memory_file)
+
+    result = store.retrieve(namespace=None, key=None, prefix=None, tags=None, limit=None)
+
+    assert result["revision"] == 4
+    assert result["entries"] == []
+
+
 def test_legacy_file_update_keeps_other_entries_intact(tmp_path: Path):
     memory_file = tmp_path / "memory.json"
     _write_legacy_file(memory_file)

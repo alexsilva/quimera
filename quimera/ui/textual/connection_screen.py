@@ -98,7 +98,7 @@ class ConnectionScreen(ModalScreen[None]):
                     yield Input(value=str(api.max_connections), id="conn_max_connections")
                     yield Label("Janela de contexto (tokens; vazio = sem limite)")
                     yield Input(value=str(api.context_window) if api.context_window else "", id="conn_context_window")
-                    yield Label("Máximo de tokens de saída (vazio = automático)")
+                    yield Label("Reserva para saída (tokens; vazio = 4096; não limita a geração)")
                     yield Input(value=str(api.context_reserve_tokens) if api.context_reserve_tokens else "", id="conn_context_reserve_tokens")
                     yield Label("extra_body (JSON; vazio remove)")
                     yield Input(value=json.dumps(api.extra_body, ensure_ascii=False) if api.extra_body else "", id="conn_extra_body")
@@ -162,9 +162,9 @@ class ConnectionScreen(ModalScreen[None]):
                 output_raw = self.query_one("#conn_context_reserve_tokens", Input).value.strip()
                 context_reserve_tokens = int(output_raw) if output_raw else None
                 if context_reserve_tokens is not None and context_reserve_tokens <= 0:
-                    raise ValueError("Máximo de tokens de saída deve ser positivo.")
+                    raise ValueError("Reserva para saída deve ser positiva.")
                 if context_window is not None and context_reserve_tokens is not None and context_reserve_tokens >= context_window:
-                    raise ValueError("Máximo de tokens de saída deve ser menor que a janela de contexto.")
+                    raise ValueError("Reserva para saída deve ser menor que a janela de contexto.")
                 extra_raw = self.query_one("#conn_extra_body", Input).value.strip()
                 extra_body = json.loads(extra_raw) if extra_raw else None
                 if extra_body == {}:
