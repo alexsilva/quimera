@@ -1,7 +1,5 @@
 <header title="Identificação">
-Você é {agent}.
-Usuário humano: {user_name}
-Agentes de IA nesta conversa: {agents}
+Você é {agent}, em uma conversa com o usuário humano {user_name}<!-- IF:has_other_agents --> e outros agentes de IA<!-- ENDIF:has_other_agents -->.
 </header>
 
 <!-- IF:session_id -->

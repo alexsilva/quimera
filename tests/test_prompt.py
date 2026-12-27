@@ -409,8 +409,8 @@ def test_prompt_primary_false_omits_only_session_state():
     assert '<current_turn title="Pedido atual de >>>">' in prompt_secondary
 
 
-def test_prompt_uses_current_active_agents_in_header_without_route_list():
-    """Chat prompt lista agentes no header, sem regra route_agents inline."""
+def test_prompt_header_uses_stable_agent_identification_without_listing_agents():
+    """Header identifica os participantes sem variar com a lista de agentes ativos."""
     state = {"active_agents": ["claude", "codex", "deepseek"]}
     builder = PromptBuilder(
         context_manager=_make_context_manager(""),
@@ -419,18 +419,22 @@ def test_prompt_uses_current_active_agents_in_header_without_route_list():
     )
     history = [{"role": "human", "content": "valide o delegation"}]
 
+    state["active_agents"] = ["codex"]
+    prompt_single_agent = builder.build(agent="codex", history=history)
     state["active_agents"] = ["codex", "deepseek"]
     prompt = builder.build(agent="codex", history=history)
 
-    assert "Você é codex." in prompt
-    assert "Agentes de IA nesta conversa: deepseek" in prompt
+    assert "Você é codex, em uma conversa com o usuário humano >>>." in prompt_single_agent
+    assert "Você é codex, em uma conversa com o usuário humano >>> e outros agentes de IA." in prompt
+    assert "Agentes de IA nesta conversa:" not in prompt
+    assert "deepseek" not in prompt
     assert "- Agentes:" not in prompt
     assert "CLAUDE" not in prompt
     assert "claude" not in prompt
 
 
-def test_prompt_preserves_agent_names_from_active_agents_provider():
-    """Preserva no header os identificadores fornecidos pelo pool."""
+def test_prompt_header_does_not_include_names_from_active_agents_provider():
+    """Nomes dos agentes disponíveis não são duplicados no header."""
     builder = PromptBuilder(
         context_manager=_make_context_manager(""),
         active_agents_provider=lambda: [
@@ -445,11 +449,9 @@ def test_prompt_preserves_agent_names_from_active_agents_provider():
         history=[{"role": "human", "content": "valide os nomes"}],
     )
 
-    assert "Você é codex-gpt-5-6-sol." in prompt
-    assert (
-        "Agentes de IA nesta conversa: opencode-big-pickle, claude-sonnet"
-        in prompt
-    )
+    assert "Você é codex-gpt-5-6-sol, em uma conversa com o usuário humano >>> e outros agentes de IA." in prompt
+    assert "opencode-big-pickle" not in prompt
+    assert "claude-sonnet" not in prompt
 
 
 def test_delegation_prompt_uses_current_active_agents_for_route_candidates():
@@ -728,7 +730,7 @@ def test_chat_prompt_never_renders_delegation_payload():
     )
 
     assert '<header title="Identificação">' in prompt
-    assert "Usuário humano: USUARIO_TESTE" in prompt
+    assert "em uma conversa com o usuário humano USUARIO_TESTE e outros agentes de IA." in prompt
     assert '<current_turn title="Pedido atual de USUARIO_TESTE">' in prompt
     assert "<delegation" not in prompt
     assert "payload agente para agente" not in prompt

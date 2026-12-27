@@ -1917,8 +1917,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertIn("[CODEX]: Teste falhou em test_x", conversation)
         self.assertNotIn("[sem itens residuais na conversa recente]", conversation)
 
-    def test_prompt_lists_only_active_agents(self):
-        """Verifica que prompt lists only active agents."""
+    def test_prompt_header_does_not_list_active_agents(self):
+        """Header identifica a conversa sem enumerar os agentes ativos."""
         builder = PromptBuilder(
             DummyContextManager(),
             history_window=3,
@@ -1928,8 +1928,13 @@ class ProtocolTests(unittest.TestCase):
 
         prompt = builder.build(AGENT_CODEX, history)
 
-        self.assertIn("Agentes de IA nesta conversa: claude", prompt)
-        # CODEX é o agente falante — não aparece na lista de outros agentes
+        self.assertIn(
+            "Você é codex, em uma conversa com o usuário humano >>> e outros agentes de IA.",
+            prompt,
+        )
+        self.assertNotIn("Agentes de IA nesta conversa:", prompt)
+        # Os nomes dos agentes não são duplicados no cabeçalho.
+        self.assertNotIn("claude", prompt)
         self.assertNotIn("qwen", prompt)
 
     def test_prompt_includes_session_state_when_present(self):

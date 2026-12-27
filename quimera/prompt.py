@@ -102,6 +102,9 @@ class PromptBuilder:
         # entre agentes e tasks usam templates próprios, sem esse material.
         context = self.context_manager.load() if is_chat_prompt else ""
         active_agents = self._get_active_agents()
+        has_other_agents = any(
+            str(name).lower() != str(agent).lower() for name in active_agents
+        )
 
         if delegation_only:
             route_agents = ""
@@ -125,9 +128,6 @@ class PromptBuilder:
             # O bloco dedicado de orquestração substitui as regras genéricas de rota,
             # evitando instruções de delegação duplicadas no prompt.
             route_agents = ""
-
-        other_agents = [n for n in active_agents if n.lower() != agent.lower()]
-        agents_list = ", ".join(other_agents) if other_agents else "nenhum"
 
         session_id = ""
         current_job_id = ""
@@ -213,7 +213,7 @@ class PromptBuilder:
             normalized_prompt_kind,
             agent=agent,
             user_name=rendered_user_name,
-            agents=agents_list,
+            has_other_agents=has_other_agents,
             route_agents=route_agents,
             is_orchestrator=is_orchestrator,
             orchestrator_agents=orchestrator_agents,

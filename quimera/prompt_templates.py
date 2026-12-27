@@ -188,7 +188,7 @@ class PromptParser:
             mode, key, content = match.groups()
             value = cls._resolve_condition_value(context.get(key))
             should_include = value if mode == "IF" else not value
-            return content.strip() if should_include else ""
+            return content.strip("\r\n") if should_include else ""
 
         def replace_lines(match: re.Match[str]) -> str:
             mode, key, content = match.groups()
