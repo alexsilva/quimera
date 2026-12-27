@@ -241,9 +241,9 @@ class FileTools(ToolBase):
         else:
             path = self._resolve(raw_path)
 
-        with path.open("r", encoding="utf-8") as fh:
+        with path.open("rb") as fh:
             before = FileFingerprint.from_stat(os.fstat(fh.fileno()))
-            text = fh.read()
+            data = fh.read()
             after = FileFingerprint.from_stat(os.fstat(fh.fileno()))
         if before != after:
             return ToolResult(
@@ -254,6 +254,35 @@ class FileTools(ToolBase):
                     "Releia o arquivo antes de editar."
                 ),
                 data={"path": str(path), "reason": "changed_during_read"},
+            )
+        binary = b"\x00" in data
+        text = ""
+        if not binary:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                binary = True
+        if binary:
+            self._read_ledger.record(
+                ledger_scope_from_call(call),
+                path,
+                fingerprint=after,
+            )
+            return ToolResult(
+                ok=True,
+                tool_name=call.name,
+                content=(
+                    f"[arquivo binário: {len(data)} bytes; conteúdo não exibido como texto]"
+                ),
+                data={
+                    "path": str(path),
+                    "binary": True,
+                    "size": len(data),
+                    "start_line": 0,
+                    "end_line": 0,
+                    "total_lines": 0,
+                    "truncated": False,
+                },
             )
         all_lines = text.splitlines(keepends=True)
         total_lines = len(all_lines)

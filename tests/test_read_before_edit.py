@@ -353,6 +353,50 @@ def test_remove_dry_run_is_free_but_real_remove_requires_read(
     assert not target.exists()
 
 
+def test_read_binary_file_allows_real_remove(
+    file_tools: FileTools,
+    workspace: Path,
+) -> None:
+    target = workspace / "logo.bin"
+    target.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+
+    blocked = file_tools.remove_file(
+        _call("remove_file", {"path": "logo.bin", "dry_run": False})
+    )
+    assert blocked.ok is False
+    assert blocked.data["reason"] == "not_read"
+
+    read = _read(file_tools, "logo.bin")
+    assert read.ok is True
+    assert read.data["binary"] is True
+    assert read.data["size"] == len(target.read_bytes())
+    assert "binário" in read.content
+
+    removed = file_tools.remove_file(
+        _call("remove_file", {"path": "logo.bin", "dry_run": False})
+    )
+    assert removed.ok is True
+    assert not target.exists()
+
+
+def test_binary_read_registers_fingerprint_and_detects_external_change(
+    file_tools: FileTools,
+    workspace: Path,
+) -> None:
+    target = workspace / "data.bin"
+    target.write_bytes(b"\x00\x01\x02")
+    assert _read(file_tools, "data.bin").ok is True
+
+    target.write_bytes(b"\x00\x01\x02\x03")
+    result = file_tools.remove_file(
+        _call("remove_file", {"path": "data.bin", "dry_run": False})
+    )
+
+    assert result.ok is False
+    assert result.data["reason"] == "stale"
+    assert target.exists()
+
+
 def test_remove_forgets_ledger_entry_after_success(
     file_tools: FileTools,
     workspace: Path,
