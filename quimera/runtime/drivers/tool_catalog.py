@@ -268,12 +268,11 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         name='grep_search',
-        description='Busca um padrão de texto em arquivos dentro do workspace.',
+        description='Busca texto literal ou expressão regular Python em arquivos do workspace. Para Regex, informe regex=true.',
         parameters={'type': 'object',
  'properties': {'pattern': {'type': 'string',
-                            'description': 'Padrão a buscar. Por padrão é substring literal; com '
-                                           'regex=true é interpretado como expressão regular '
-                                           'Python.'},
+                            'description': 'Texto literal por padrão; quando regex=true, é interpretado como '
+                                           'expressão regular Python (re.search por linha).'},
                 'regex': {'type': 'boolean',
                           'description': 'Quando true, interpreta pattern como expressão regular '
                                          'Python (re.search por linha). Regex inválida retorna '

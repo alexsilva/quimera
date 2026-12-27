@@ -20,11 +20,11 @@ from quimera.runtime.tools import todo as todo_tools
 from quimera.runtime.tools import tui as tui_tools
 
 _EXPECTED_SCHEMA_FINGERPRINT = (
-    "334d435bd3aa1f8a6e3ab0c7b36d81403a986945e9a8ed3079785974cacf4015"
+    "fc9a24615c3c118f8d36c0f5b54f256ed681e47d44e9585e16926b84a38119d2"
 )
 # Contrato anterior às tools de workflow: as 60 tools existentes não mudaram.
 _PRE_WORKFLOWS_SCHEMA_FINGERPRINT = (
-    "50a31e127f3f0b07f945d55f7659b100de047bea1e9f82b1db7879c44346e12f"
+    "b21ff54e27272333d7d1084111a48e809bd09e58110f3945f8ce99749a11ebce"
 )
 
 
@@ -103,6 +103,19 @@ def test_mutating_tool_descriptions_explain_read_before_edit():
 
     for name in ("write_file", "replace_text", "apply_patch", "remove_file"):
         assert "read_file" in descriptions[name]
+
+
+def test_grep_search_schema_consistently_documents_regex_support():
+    """O schema público documenta corretamente o suporte a Regex do grep_search."""
+    public = next(
+        schema["function"]
+        for schema in TOOL_SCHEMAS
+        if schema["function"]["name"] == "grep_search"
+    )
+    public_properties = public["parameters"]["properties"]
+    assert "expressão regular Python" in public["description"]
+    assert {"regex", "ignore_case", "context_lines"} <= public_properties.keys()
+    assert "regex=true" in public_properties["pattern"]["description"]
 
 
 def test_schema_and_registry_are_one_to_one():
