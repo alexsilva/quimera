@@ -27,6 +27,9 @@ nav:
       - Arquitetura interna: desenvolvimento/arquitetura.md
       - Aprovação e segurança de ferramentas: desenvolvimento/aprovacao.md
       - Fluxos de execução: desenvolvimento/fluxos.md
+      - Workflows distribuídos: desenvolvimento/workflows.md
+      - Performance da TUI: desenvolvimento/performance-tui.md
+      - Fluxo de interação entre agentes: architecture/agent-interaction-flow.md
       - Testes e qualidade: desenvolvimento/testes.md
       - Auditoria do harness: desenvolvimento/auditoria-harness.md
 markdown_extensions:

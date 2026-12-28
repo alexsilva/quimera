@@ -13,17 +13,20 @@ Cada agente é descrito por um `ExecutionProfile` com:
 
 Esses metadados alimentam tanto a UI quanto o roteamento de tasks.
 
-## Profiles nativos
+## Profiles disponíveis
 
-| Agente | Prefixo | Driver padrão | Uso recomendado |
-|---|---|---|---|
-| Claude | `/claude` | CLI `claude` | Arquitetura, revisão, documentação, desenvolvimento geral e longo contexto. |
-| Codex | `/codex` | CLI `codex exec` | Edição de código, testes, bug investigation e execução operacional. |
-| Gemini | `/gemini` | CLI `gemini` | Arquitetura, revisão, documentação e contexto amplo. |
-| OpenCode | `/opencode` | CLI `opencode` | Edições menores e revisão com output JSON. |
-| Ollama Granite | `/ollama-granite4` | OpenAI-compatible | Backend local em `http://localhost:11434/v1`. |
+O registry combina profiles fornecidos pelo projeto com conexões dinâmicas
+persistidas pelo usuário. Os nomes, prefixos, drivers e capacidades efetivos
+dependem da instalação e da configuração da sessão; qualquer lista fixa seria
+apenas uma fotografia parcial.
 
-O arquivo `AGENTS.md` do repositório descreve a taxonomia operacional por tiers e especialidades.
+Consulte `/agents` no chat ou `list_agents` via MCP para descobrir os membros
+do pool. Use os metadados do profile para verificar capacidades como edição,
+execução de tasks, ferramentas e contexto longo. Não deduza capacidades pelo
+nome do provider ou do modelo.
+
+O `AGENTS.md` do repositório contém regras operacionais duráveis, não um
+catálogo de modelos ou uma classificação fixa por fornecedor.
 
 ## Escolher agentes da sessão
 

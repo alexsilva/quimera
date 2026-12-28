@@ -48,7 +48,9 @@ Depois aplica balanceamento de carga:
 effective_score = base_score - total_de_tarefas_abertas_do_agente
 ```
 
-As tarefas abertas consideradas são `pending` e `in_progress`.
+As tarefas abertas consideradas são `pending` e `in_progress`. A fórmula
+é aplicada pelo roteador de tasks; não deve ser confundida com políticas de
+elegibilidade ou disponibilidade do pool.
 
 ## Estados da task
 
@@ -80,7 +82,20 @@ Uma task pode ser reatribuída quando:
 
 O histórico de agentes falhos fica na própria task, junto com contador de tentativas.
 
-Um agente suspenso do pool da sessão (duas falhas seguidas de backend, pelo `AgentFailureTracker`) deixa de reivindicar tasks e reviews na hora: o executor dele continua vivo, mas o gate de claim segue os agentes disponíveis, e ele volta a reivindicar sozinho quando o prazo da suspensão vence. A suspensão dura 5 min na primeira vez e dobra a cada repetição seguida (10, 20, 40 min, teto de 1 h); um sucesso zera a sequência. O agente continua membro do pool: o prefixo explícito (`/codex ...`) segue funcionando e `/agents` mostra o motivo e quando ele volta. Sem esse gate, o agente sem crédito continuava pegando tasks livres e falhando em segundos, o que consumia as tentativas de um workflow antes de um agente saudável chegar a elas.
+A disponibilidade é distinta da associação ao pool. Um agente suspenso continua
+membro do pool, mas não reivindica tasks nem reviews enquanto durar a suspensão.
+O `AgentFailureTracker` suspende após duas falhas comuns consecutivas; o primeiro
+prazo é de 5 min e dobra a cada suspensão consecutiva (10, 20, 40 min, teto de
+1 h). Um sucesso zera a sequência. Rate limit do provedor é tratado separadamente:
+suspende imediatamente, sem esperar duas falhas e sem incrementar o contador de
+falhas consecutivas. Quando há `Retry-After`, o prazo respeita o valor informado,
+limitado entre 5 s e 1 h; sem prazo válido, usa o backoff escalonado.
+
+A ferramenta MCP `list_agents` continua listando os membros suspensos e inclui
+`available: false`, `retry_after_s` (quando conhecido) e `reason`. Para agentes
+disponíveis, o campo `available` é omitido. O prefixo explícito de um agente
+suspenso ainda pode ser usado no chat; a suspensão afeta a disponibilidade para
+roteamento e claims, não remove a conexão nem o membro do pool.
 
 Quando um worker termina uma execução ou um review, todos os executores são acordados: o review de outro agente e o requeue após falha passam a ser reivindicados na hora, em vez de esperar o próximo poll (5 s).
 

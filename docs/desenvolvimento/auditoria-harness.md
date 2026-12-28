@@ -95,7 +95,11 @@ Os testes de regressão cobrem concorrência entre threads e processos, falha de
 gravação, configuração corrompida, cancelamento de retries, capacidade do executor,
 parada/reinício, recuperação de handlers e despacho de review com SQLite.
 
-Validação local em 7 de setembro de 2026, com Python 3.13:
+### Registro histórico de validação — 7 de setembro de 2026
+
+Os resultados abaixo são uma fotografia daquela execução, com Python 3.13.
+Não representam o estado atual da suíte nem substituem uma validação feita
+no checkout em uso.
 
 | Verificação | Resultado |
 |---|---|
@@ -105,9 +109,10 @@ Validação local em 7 de setembro de 2026, com Python 3.13:
 | Documentação (`mkdocs build --strict`) | Aprovada, com saída em diretório temporário. |
 | Integridade dos patches (`git diff --check`) | Sem erros. |
 
-A revalidação dos testes de dispatch resolve as duas falhas da rodada completa;
+A revalidação dos testes de dispatch resolveu as duas falhas daquela rodada;
 depois dela, somente testes e documentação foram ajustados. Não houve uma segunda
-execução integral. Use um diretório temporário novo para `--basetemp`, pois pytest
+execução integral naquele momento. Use um diretório temporário novo para
+`--basetemp`, pois pytest
 pode remover o conteúdo de um diretório reutilizado. A execução com diretório
 isolado também evita a limpeza de resíduos antigos de outras rodadas do ambiente.
 

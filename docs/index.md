@@ -19,12 +19,12 @@ Use este guia se você precisa:
 | Entender o produto e seus módulos | [Visão geral](guia/visao-geral.md) |
 | Instalar, configurar e rodar | [Instalação e execução](guia/instalacao.md) |
 | Operar o chat interativo | [Uso no chat](guia/uso-no-chat.md) |
-| Configurar Claude, Codex, Gemini, OpenCode, Ollama ou agentes dinâmicos | [Agentes e conexões](guia/agentes.md) |
+| Descobrir e configurar profiles e conexões de agentes | [Agentes e conexões](guia/agentes.md) |
 | Criar `/task`, acompanhar roteamento, failover e review | [Tasks, roteamento e review](guia/tasks.md) |
 | Entender MCP, ferramentas e aprovações | [MCP e ferramentas](guia/mcp-e-ferramentas.md) |
 | Localizar arquivos persistidos e contexto | [Estado, memória e evidências](guia/estado-e-memoria.md) |
 | Consultar flags e comandos | [Referência de CLI](referencia/cli.md) e [Comandos slash](referencia/comandos.md) |
- | Trabalhar no código | [Arquitetura interna](desenvolvimento/arquitetura.md), [Fluxos](desenvolvimento/fluxos.md), [Aprovação](desenvolvimento/aprovacao.md) e [Testes](desenvolvimento/testes.md) |
+| Trabalhar no código | [Arquitetura interna](desenvolvimento/arquitetura.md), [Fluxos](desenvolvimento/fluxos.md), [Workflows](desenvolvimento/workflows.md), [Aprovação](desenvolvimento/aprovacao.md), [Testes](desenvolvimento/testes.md) e [Performance da TUI](desenvolvimento/performance-tui.md) |
 | Configurar o Quimera | [Configuração](guia/configuracao.md) |
 | Referência técnica | [CLI](referencia/cli.md), [Comandos slash](referencia/comandos.md), [Dependências](referencia/dependencias.md), [Estrutura de dados](referencia/estrutura-de-dados.md) e [Troubleshooting](referencia/troubleshooting.md) |
 | Fluxo de interação entre agentes | [Agent interaction flow](architecture/agent-interaction-flow.md) |

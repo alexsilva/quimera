@@ -8,12 +8,15 @@ O projeto requer Python `>=3.10`.
 
 | Pacote | Motivo |
 |---|---|
+| `tree-sitter>=0.25,<0.26` | Parser estrutural usado por ferramentas de análise de código. |
+| `tree-sitter-bash>=0.25,<0.26` | Gramática Bash usada na análise de comandos shell. |
 | `textual>=0.86` | Interface (TUI), incluindo o input. |
 | `rich>=14.0` | Renderização de texto, painéis, markdown e estilos. |
 | `openai>=1.0` | Drivers OpenAI-compatible remotos e locais. |
-| `httpx>=0.27` | Cliente HTTP dos fluxos OAuth (Codex e Claude). |
+| `httpx>=0.27` | Cliente HTTP dos fluxos OAuth e APIs. |
+| `tiktoken>=0.8` | Contagem de tokens para orçamento e gerenciamento de contexto. |
 
-A CLI valida `rich`, `textual` e `openai` na inicialização e encerra antes de subir o app quando alguma delas está ausente.
+A CLI valida as dependências essenciais na inicialização e encerra antes de subir o app quando alguma delas está ausente.
 
 ## Extras do projeto
 

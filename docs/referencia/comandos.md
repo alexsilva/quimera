@@ -5,7 +5,7 @@
 | Comando | Aliases | Descrição |
 |---|---|---|
 | `/help` | `/g` | Mostra ajuda. |
-| `/agents` | — | Lista os agentes do pool; um agente suspenso por falhas seguidas aparece com o motivo e quando volta. |
+| `/agents` | — | Lista os membros do pool e indica agentes temporariamente suspensos, com motivo e previsão de retorno. |
 | `/stop [#número\|agente]` | — | Para somente a execução de chat escolhida; sem alvo, para a única ativa ou lista as opções. |
 | `/connect <agente>` | — | Configura conexão pelo chat. |
 | `/disconnect <agente>` | — | Remove conexão persistida. |
