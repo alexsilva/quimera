@@ -343,6 +343,7 @@ class DisplayService:
         agent: str,
         target: str,
         message: str = FAILOVER_DEFAULT_MESSAGE,
+        failure_reason: str | None = None,
     ) -> None:
         """Emite failover entre agentes como atividade estruturada.
 
@@ -359,7 +360,12 @@ class DisplayService:
         with self._get_output_lock():
             current_thread_id = self.prompt_owner_thread_id_getter()
             is_owning = current_thread_id is not None and current_thread_id == threading.get_ident()
-            renderer.notify_agent_failover(agent, target=target, message=message)
+            if failure_reason:
+                renderer.notify_agent_failover(
+                    agent, target=target, message=message, failure_reason=failure_reason
+                )
+            else:
+                renderer.notify_agent_failover(agent, target=target, message=message)
             self._flush_renderer(renderer, prefer_quick=is_owning)
             if is_owning:
                 self.redisplay_prompt()

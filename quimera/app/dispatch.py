@@ -192,6 +192,8 @@ class AppDispatchServices:
         self._agent_call_service: AgentCallService | None = None
         self._primary_delegate_condition = threading.Condition()
         self._primary_delegate_in_use = False
+        self._run_failure_local = threading.local()
+        self._run_failure_local.has_failure = False
 
     @staticmethod
     def _call(val, *args, **kwargs):
@@ -514,6 +516,8 @@ class AppDispatchServices:
 
     def delegate(self, agent, **options):
         """Executa despacho com retry e finalização padrão da resposta."""
+        self._run_failure_local.failure = None
+        self._run_failure_local.has_failure = False
         chat_run_registration = options.pop("_chat_run_registration", None)
         delegate_fn_override = self._call(self._get_delegate_fn_override)
         if delegate_fn_override is not None:
@@ -539,12 +543,17 @@ class AppDispatchServices:
                 finally:
                     self._release_primary_delegate()
             try:
-                return self._run_with_chat_registration(
+                result = self._run_with_chat_registration(
                     chat_run_registration,
                     agent,
                     isolated_dispatch._get_agent_client(),
                     lambda: isolated_dispatch._delegate_reserved(agent, **options),
                 )
+                self._run_failure_local.failure = (
+                    isolated_dispatch.consume_last_run_failure() if result is None else None
+                )
+                self._run_failure_local.has_failure = result is None
+                return result
             finally:
                 isolated_dispatch.close()
 
@@ -553,7 +562,13 @@ class AppDispatchServices:
             concurrent_dispatch = self._fork_for_concurrent_delegate()
             if concurrent_dispatch is not None:
                 try:
-                    return concurrent_dispatch.delegate(agent, **options)
+                    result = concurrent_dispatch.delegate(agent, **options)
+                    self._run_failure_local.failure = (
+                        concurrent_dispatch.consume_last_run_failure()
+                        if result is None else None
+                    )
+                    self._run_failure_local.has_failure = result is None
+                    return result
                 finally:
                     concurrent_dispatch.close()
 
@@ -698,6 +713,11 @@ class AppDispatchServices:
 
     def consume_last_run_failure(self) -> dict | None:
         """Retorna e limpa o diagnóstico estruturado da última falha do client."""
+        if getattr(self._run_failure_local, "has_failure", False):
+            failure = getattr(self._run_failure_local, "failure", None)
+            self._run_failure_local.failure = None
+            self._run_failure_local.has_failure = False
+            return failure
         agent_client = self._get_agent_client()
         consume = getattr(agent_client, "consume_last_run_failure", None)
         if callable(consume):

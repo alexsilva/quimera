@@ -900,8 +900,10 @@ class TestTurnCycle(unittest.TestCase):
         class Renderer(RendererBase):
             supports_structured_agent_activity = True
 
-            def notify_agent_failover(self, agent, *, target, message=""):
-                failovers.append((agent, target, message))
+            def notify_agent_failover(
+                self, agent, *, target, message="", failure_reason=None
+            ):
+                failovers.append((agent, target, message, failure_reason))
 
             def show_turn_summary(self, agent, payload):
                 summaries.append((agent, payload))
@@ -917,7 +919,12 @@ class TestTurnCycle(unittest.TestCase):
                 RenderEvent.AGENT_ACTIVITY,
                 "",
                 agent="codex",
-                metadata={"activity": "failover", "target": "claude", "message": "timeout"},
+                metadata={
+                    "activity": "failover",
+                    "target": "claude",
+                    "message": "timeout",
+                    "failure_reason": "provider returned HTTP 503",
+                },
             )
         )
         ui_queue.put(RenderEvent(RenderEvent.TURN_SUMMARY, "resumo", agent="claude"))
@@ -929,7 +936,10 @@ class TestTurnCycle(unittest.TestCase):
             mock_stdin.isatty.return_value = True
             app.chat_lifecycle.drain_ui_events(ui_queue)
 
-        self.assertEqual(failovers, [("codex", "claude", "timeout")])
+        self.assertEqual(
+            failovers,
+            [("codex", "claude", "timeout", "provider returned HTTP 503")],
+        )
         self.assertEqual(summaries, [("claude", "resumo")])
         self.assertEqual(app._redisplay_user_prompt_if_needed.call_count, 2)
 

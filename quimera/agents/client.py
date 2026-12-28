@@ -406,6 +406,7 @@ class AgentClient:
         if retry_after is not None:
             failure["retry_after"] = retry_after
         self.last_run_failure = failure
+        _logger.warning("Agent run failure diagnostic: %s", failure)
 
     def consume_last_run_failure(self) -> dict | None:
         """Retorna e limpa o diagnóstico da última falha de execução."""

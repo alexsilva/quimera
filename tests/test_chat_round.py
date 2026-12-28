@@ -291,6 +291,28 @@ class TestProcessMainFlow(unittest.TestCase):
         self.assertIn(("codex", "claude"), failovers)
         self.assertIn(("claude", "opencode"), failovers)
 
+    def test_failover_carries_sanitized_failure_reason_to_failed_agent(self):
+        app = _make_app(active_agents=["codex", "claude"], threads=2)
+        app.parse_routing = Mock(return_value=("codex", "status", False))
+        app.dispatch_services.delegate = Mock(side_effect=[None, "ok"])
+        app.dispatch_services.consume_last_run_failure = Mock(return_value={
+            "error_kind": "api_error",
+            "message": "HTTP 503\nprovider unavailable",
+        })
+
+        def fake_parse(response):
+            return (None, None, None, None) if response is None else (response, None, None, None)
+
+        app.parse_response = Mock(side_effect=fake_parse)
+        app.chat_round_orchestrator.process("status")
+
+        app.renderer.notify_agent_failover.assert_called_once_with(
+            "codex",
+            target="claude",
+            failure_reason="HTTP 503 provider unavailable",
+        )
+        app.dispatch_services.print_response.assert_called_once_with("claude", "ok")
+
     def test_main_flow_cancelled_before_fallback_message_skips_fallback_notice(self):
         """Se cancelar no limiar do fallback, não deve imprimir aviso de fallback."""
         app = _make_app(active_agents=["codex", "claude", "opencode"], threads=2)

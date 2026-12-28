@@ -5368,7 +5368,7 @@ def test_agent_client_run_success_limpa_failure_anterior(renderer):
         assert client.last_run_failure is None
 
 
-def test_agent_client_consume_last_run_failure_limpa_slot(renderer):
+def test_agent_client_consume_last_run_failure_limpa_slot(renderer, caplog):
     """consume_last_run_failure retorna o recibo e esvazia o slot."""
     client = AgentClient(renderer)
     client._record_run_failure("rate_limited", "429", agent="codex", retry_after=30)
@@ -5377,6 +5377,7 @@ def test_agent_client_consume_last_run_failure_limpa_slot(renderer):
 
     assert failure["error_kind"] == "rate_limited"
     assert failure["retry_after"] == 30
+    assert "429" in caplog.text
     assert client.consume_last_run_failure() is None
 
 

@@ -40,7 +40,7 @@ from quimera.ui.textual.renderables import (
     _render_event,
 )
 from quimera.ui.textual.terminal_modes import _external_textual_window
-from quimera.ui.textual.widgets import _UnifiedFeed
+from quimera.ui.textual.widgets import _FeedEntry, _UnifiedFeed
 
 
 def test_mcp_connections_screen_mounts_and_shows_three_roles(tmp_path):
@@ -3196,7 +3196,11 @@ def test_textual_renderer_emits_structured_failover_activity():
     bridge.emit = emitted.append
     renderer = TextualRenderer(bridge)
 
-    renderer.notify_agent_failover("opencode", target="claude-opus")
+    renderer.notify_agent_failover(
+        "opencode",
+        target="claude-opus",
+        failure_reason="provider returned HTTP 503",
+    )
 
     event = emitted[-1]
     assert event.kind == "agent_activity"
@@ -3204,6 +3208,30 @@ def test_textual_renderer_emits_structured_failover_activity():
     assert event.payload["activity"] == "failover"
     assert event.payload["target"] == "claude-opus"
     assert event.payload["message"] == "não respondeu"
+    assert event.payload["failure_reason"] == "provider returned HTTP 503"
+
+
+def test_failover_reason_becomes_tooltip_on_feed_entry():
+    event = TextualUiEvent(
+        "agent_activity",
+        {
+            "activity": "failover",
+            "message": "não respondeu",
+            "target": "claude-opus",
+            "failure_reason": "HTTP 503 provider unavailable",
+        },
+        agent="opencode",
+    )
+
+    renderable = _render_event(event)
+    entry = _FeedEntry(renderable)
+
+    assert "opencode" in renderable.content.plain
+    assert "ⓘ" in renderable.content.plain
+    assert entry.tooltip == "HTTP 503 provider unavailable"
+
+    entry.update("slot reutilizado por outra entrada")
+    assert entry.tooltip is None
 
 
 def test_textual_renderer_show_warning_stays_free_text():

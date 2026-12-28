@@ -858,9 +858,15 @@ def _build_agent_activity_renderable(payload, agent: str | None = None):
     if activity == "failover":
         target_label = str(data.get("target_label") or data.get("target") or "outro agente")
         target_style = str(data.get("target_style") or "cyan")
+        failure_reason = str(data.get("failure_reason") or "").strip()
+        if failure_reason:
+            # Indica visualmente que a linha possui um diagnóstico no tooltip.
+            line.append(" ⓘ", style="bold cyan")
         line.append(f" · {message or 'indisponível'} · continuando com ", style="dim yellow")
         line.append(target_label, style=f"bold {target_style}")
-        return _gutter_row(icon, icon_style, line)
+        row = _gutter_row(icon, icon_style, line)
+        row.tooltip = failure_reason or None
+        return row
 
     if activity in {"error", "failed", "warning", "cancelled", "aborted", "completed", "reconnecting"}:
         if activity in {"error", "failed"}:

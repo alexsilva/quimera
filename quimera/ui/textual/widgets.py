@@ -33,6 +33,17 @@ _ATTACHED_IMAGE_LABEL = "🖼 imagem anexada"
 class _FeedEntry(Static):
     """Slot visual substituível dentro do feed unificado."""
 
+    def __init__(self, content, *args, **kwargs) -> None:
+        super().__init__(content, *args, **kwargs)
+        self._sync_tooltip(content)
+
+    def _sync_tooltip(self, content) -> None:
+        self.tooltip = getattr(content, "tooltip", None) or None
+
+    def update(self, content="", *, layout: bool = True) -> None:
+        self._sync_tooltip(content)
+        super().update(content, layout=layout)
+
     @property
     def allow_select(self) -> bool:
         """Recusa seleção enquanto o slot está fora da árvore de widgets.

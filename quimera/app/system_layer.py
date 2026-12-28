@@ -575,9 +575,13 @@ class AppSystemLayer:
         """Encaminha nova tentativa estruturada de agente para o display."""
         self._display.notify_agent_retry(agent, reason, attempt, limit, detail)
 
-    def notify_agent_failover(self, agent: str, target: str) -> None:
+    def notify_agent_failover(
+        self, agent: str, target: str, *, failure_reason: str | None = None
+    ) -> None:
         """Encaminha failover estruturado entre agentes para o display."""
-        self._display.notify_agent_failover(agent, target)
+        self._display.notify_agent_failover(
+            agent, target, failure_reason=failure_reason
+        )
 
     def show_task_response(self, task_id: int, agent: str, response: str) -> None:
         """Exibe task response."""

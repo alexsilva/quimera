@@ -335,6 +335,7 @@ class TextualRenderer(RendererBase):
         *,
         target: str,
         message: str = _FAILOVER_DEFAULT_MESSAGE,
+        failure_reason: str | None = None,
     ) -> None:
         """Emite failover de um agente para outro como atividade estruturada."""
         target_style, target_label = self._resolve_agent_style(str(target))
@@ -345,6 +346,7 @@ class TextualRenderer(RendererBase):
             target=str(target),
             target_label=target_label,
             target_style=target_style,
+            failure_reason=str(failure_reason or "").strip() or None,
         )
 
     def set_audit_logger(self, audit_logger) -> None:

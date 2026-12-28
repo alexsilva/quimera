@@ -118,8 +118,19 @@ class UiEventHandler:
         if activity == "failover":
             target = str(meta.get("target") or "").strip()
             message = str(meta.get("message") or "não respondeu").strip()
+            failure_reason = str(meta.get("failure_reason") or "").strip()
             if structured:
-                self._renderer.notify_agent_failover(agent, target=target, message=message)
+                if failure_reason:
+                    self._renderer.notify_agent_failover(
+                        agent,
+                        target=target,
+                        message=message,
+                        failure_reason=failure_reason,
+                    )
+                else:
+                    self._renderer.notify_agent_failover(
+                        agent, target=target, message=message
+                    )
                 return
             self._show_system_message(
                 format_failover_message(str(agent or ""), target, message)

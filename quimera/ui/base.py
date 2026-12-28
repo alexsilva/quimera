@@ -116,7 +116,9 @@ class RendererBase:
     def notify_agent_retry(self, agent, *, reason, attempt, limit, detail=""):
         self.show_warning(format_retry_message(reason, attempt, limit, detail))
 
-    def notify_agent_failover(self, agent, *, target, message=FAILOVER_DEFAULT_MESSAGE):
+    def notify_agent_failover(
+        self, agent, *, target, message=FAILOVER_DEFAULT_MESSAGE, failure_reason=None
+    ):
         self.show_system(format_failover_message(agent, target, message))
 
     def show_execution_control(self, event):

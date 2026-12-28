@@ -323,6 +323,42 @@ class TestCallAgent:
         assert all(client.closed for client in forks)
         assert primary.closed is False
 
+    def test_isolated_run_preserves_failure_receipt_after_fork_closes(self):
+        receipt = {"error_kind": "api_error", "message": "provider unavailable"}
+
+        class Client:
+            def __init__(self, label):
+                self.label = label
+                self._user_cancelled = False
+                self._cancel_event = threading.Event()
+                self.rate_limit_detected = False
+                self.execution_mode = None
+                self.tool_executor = None
+                self.closed = False
+                self.failure = receipt if label == "fork" else None
+
+            def fork_for_concurrent_run(self):
+                return Client("fork")
+
+            def consume_last_run_failure(self):
+                failure, self.failure = self.failure, None
+                return failure
+
+            def close(self):
+                self.closed = True
+
+        dispatch = AppDispatchServices(
+            agent_client_override=Client("primary"),
+            refresh_task_state=lambda: None,
+            get_execution_mode=lambda: None,
+            max_retries=1,
+        )
+        with patch.object(AppDispatchServices, "_delegate_reserved", return_value=None):
+            assert dispatch.delegate("codex", isolated_run=True) is None
+
+        assert dispatch.consume_last_run_failure() == receipt
+        assert dispatch.consume_last_run_failure() is None
+
     def test_isolated_chat_run_exposes_its_fork_until_dispatch_finishes(self):
         """Lifecycle recebe exatamente o client que /stop pode encerrar."""
         calls = []

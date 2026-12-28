@@ -1,6 +1,7 @@
 """Orquestra uma rodada de chat multiagente."""
 from __future__ import annotations
 
+import re
 import threading
 from dataclasses import dataclass
 from typing import Any
@@ -174,7 +175,41 @@ class ChatRoundOrchestrator:
         if self._renderer is not None:
             self._renderer.show_system(message)
 
-    def _notify_failover(self, agent: str, target: str) -> None:
+    @staticmethod
+    def _consume_failure_reason(dispatch_services) -> str | None:
+        consume = getattr(dispatch_services, "consume_last_run_failure", None)
+        if not callable(consume):
+            return None
+        receipt = consume()
+        if not isinstance(receipt, dict) or not receipt:
+            return None
+        message = str(receipt.get("message") or "").strip()
+        if not message:
+            kind = str(receipt.get("error_kind") or "").strip().lower()
+            labels = {
+                "rate_limited": "Limite de requisições atingido",
+                "wall_timeout": "Tempo limite de execução excedido",
+                "spawn_failed": "Não foi possível iniciar o agente",
+                "process_died": "O processo do agente encerrou com erro",
+                "api_fatal": "Falha fatal reportada pelo provedor",
+                "api_error": "Falha de comunicação com o provedor",
+                "agent_comm": "Falha de comunicação com o agente",
+                "invalid_output": "O agente retornou uma saída inválida",
+                "empty_response": "O agente não retornou resposta",
+                "client_busy": "O agente já estava ocupado",
+                "cancelled": "Execução cancelada",
+            }
+            message = labels.get(kind, "O agente não conseguiu responder")
+        message = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", message)
+        message = re.sub(r"[\x00-\x1f\x7f]+", " ", message)
+        message = " ".join(message.split())
+        if not message:
+            return None
+        return message[:180] + ("…" if len(message) > 180 else "")
+
+    def _notify_failover(
+        self, agent: str, target: str, *, failure_reason: str | None = None
+    ) -> None:
         """Sinaliza failover de agente como atividade estruturada.
 
         Transporta os campos separados (agente que falhou, alvo) em vez de uma
@@ -185,11 +220,17 @@ class ChatRoundOrchestrator:
             RenderEvent.AGENT_ACTIVITY,
             None,
             agent=agent,
-            metadata={"activity": "failover", "target": target},
+            metadata={
+                "activity": "failover",
+                "target": target,
+                "failure_reason": failure_reason,
+            },
         ):
             return
         if self._renderer is not None:
-            self._renderer.notify_agent_failover(agent, target=target)
+            self._renderer.notify_agent_failover(
+                agent, target=target, failure_reason=failure_reason
+            )
             return
         self._show_system(format_failover_message(agent, target))
 
@@ -279,6 +320,10 @@ class ChatRoundOrchestrator:
                 **prompt_binding,
             )
             response, _, _, _ = self._parse_response(response)
+            failure_reason = (
+                self._consume_failure_reason(self._dispatch_services)
+                if response is None else None
+            )
 
             if self._is_cancelled():
                 self._handle_cancelled()
@@ -304,7 +349,11 @@ class ChatRoundOrchestrator:
                     if self._is_cancelled():
                         self._handle_cancelled()
                         return
-                    self._notify_failover(failed_agent, fallback_agent)
+                    self._notify_failover(
+                        failed_agent,
+                        fallback_agent,
+                        failure_reason=failure_reason,
+                    )
                     fallback_response = self._delegate(
                         fallback_agent,
                         is_first_speaker=True,
@@ -314,6 +363,10 @@ class ChatRoundOrchestrator:
                     )
                     fallback_response, _, _, _ = self._parse_response(
                         fallback_response
+                    )
+                    failure_reason = (
+                        self._consume_failure_reason(self._dispatch_services)
+                        if fallback_response is None else None
                     )
                     if self._is_cancelled():
                         self._handle_cancelled()
