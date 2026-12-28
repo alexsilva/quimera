@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -574,6 +575,52 @@ class TestListAgents:
             "tool_success": 0.95,
             "invalid_tools": 2,
         }
+
+    def test_list_agents_inclui_suspensos_com_prazo_sem_oferece_los_para_delegate(self, delegation_tools):
+        delegation_tools.set_active_agents_provider(lambda: ["codex"])
+        delegation_tools.set_agent_suspensions_provider(
+            lambda: [
+                SimpleNamespace(
+                    name="opencode-model",
+                    reason="rate limit do provedor",
+                    remaining_seconds=12.1,
+                )
+            ]
+        )
+
+        agents = json.loads(delegation_tools.list_agents(_make_call(args={})).content)
+        by_name = {agent["name"]: agent for agent in agents}
+
+        assert set(by_name) == {"codex", "opencode-model"}
+        assert "available" not in by_name["codex"]
+        assert by_name["opencode-model"]["available"] is False
+        assert by_name["opencode-model"]["retry_after_s"] == 13
+        assert by_name["opencode-model"]["reason"] == "rate limit do provedor"
+        # A lista usada pela validacao/execucao continua sendo apenas a de
+        # agentes disponiveis e nao inclui o suspenso.
+        assert delegation_tools._resolve_active_agents() == {"codex"}
+
+    def test_delegate_task_bloqueia_quando_todos_os_agentes_estao_suspensos(self, delegation_tools):
+        dispatch = MagicMock(return_value="unexpected")
+        delegation_tools.set_delegate_fn(dispatch)
+        delegation_tools.set_active_agents_provider(lambda: [])
+        delegation_tools.set_agent_suspensions_provider(
+            lambda: [
+                SimpleNamespace(
+                    name="opencode-model",
+                    reason="rate limit do provedor",
+                    remaining_seconds=12.1,
+                )
+            ]
+        )
+
+        result = delegation_tools.delegate_task(
+            _make_call(args={"target_agent": "opencode-model", "request": "execute"})
+        )
+
+        assert result.ok is False
+        assert "13 s" in result.error
+        dispatch.assert_not_called()
 
     def test_list_agents_provider_falha_retorna_vazio(self, delegation_tools):
         """Provider lança exceção → retorna [] (graceful degradation)."""

@@ -491,7 +491,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         name='delegate_task',
-        description="Delega uma tarefa a um agente que você escolhe, sem fila nem revisão (para o fluxo roteado com revisão por outro agente, use create_task). Use quando precisar de especialidade específica, revisão independente, execução paralela ou fallback entre agentes existentes. Use 'list_agents' para descobrir agentes ativos, incluindo conexões registradas no workspace. Toda delegação é registrada como task no banco (job/task), acompanhável via 'list_tasks'/'get_job' em qualquer transporte; com wait=false a tool retorna imediatamente job_id/task_id e o resultado final fica salvo na task; 'cancel_task' aborta uma delegação em execução (apenas quem delegou).",
+        description="Delega uma tarefa a um agente que você escolhe, sem fila nem revisão (para o fluxo roteado com revisão por outro agente, use create_task). Use quando precisar de especialidade específica, revisão independente, execução paralela ou fallback entre agentes existentes. Use 'list_agents' para consultar capacidades e disponibilidade; delegue somente para agentes sem available=false. Se um agente estiver indisponível, retry_after_s informa em quantos segundos tentar novamente. Toda delegação é registrada como task no banco (job/task), acompanhável via 'list_tasks'/'get_job' em qualquer transporte; com wait=false a tool retorna imediatamente job_id/task_id e o resultado final fica salvo na task; 'cancel_task' aborta uma delegação em execução (apenas quem delegou).",
         parameters={'type': 'object',
  'properties': {'target_agent': {'type': 'string',
                                  'description': "Nome do agente obtido por 'list_agents'."},
@@ -1196,7 +1196,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         name='list_agents',
-        description='Lista os agentes ativos com informações compactas para escolher um delegado: modelo/perfil, capacidades, tipos de tarefa preferidos, suporte operacional e métricas observadas quando disponíveis. Agentes que falharam ou saíram do pool não aparecem.',
+        description='Lista os membros do pool com informações compactas para escolher um delegado: modelo/perfil, capacidades, tipos de tarefa preferidos, suporte operacional e métricas observadas quando disponíveis. Agentes temporariamente suspensos continuam listados com available=false, retry_after_s (segundos até poder tentar novamente) e reason. Agentes sem available estão disponíveis; delegate_task aceita somente agentes disponíveis.',
         parameters={'type': 'object', 'properties': {}, 'required': []},
         output_schema={'type': 'object',
  'properties': {'ok': {'type': 'boolean'},

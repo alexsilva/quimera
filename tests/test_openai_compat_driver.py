@@ -263,6 +263,15 @@ def test_delegate_schema_mentions_existing_profiles():
     assert "list_agents" in text
 
 
+def test_list_agents_schema_explains_temporary_unavailability():
+    schema = next(s for s in TOOL_SCHEMAS if s["function"]["name"] == "list_agents")
+    description = schema["function"]["description"]
+
+    assert "available=false" in description
+    assert "retry_after_s" in description
+    assert "Agentes sem available estão disponíveis" in description
+
+
 def test_delegate_schema_includes_role_and_access_list():
     """Schema do delegate expõe role/access_list na raiz e nos steps."""
     schema = next(s for s in TOOL_SCHEMAS if s["function"]["name"] == "delegate_task")

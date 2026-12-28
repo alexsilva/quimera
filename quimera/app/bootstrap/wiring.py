@@ -974,9 +974,11 @@ class AppAssembler:
         # que possuem cancel_event próprio.
         rt.agent_client.add_cancel_listener(tasks.task_services.cancel_background_work)
         rt.agent_client.add_cancel_listener(tasks.debate_service.cancel_active)
-        # Disponíveis, não membros: `list_agents` e a validação de `delegate_task`
-        # não devem oferecer um agente suspenso como alvo.
+        # Suspensos continuam membros e aparecem em list_agents, mas nao podem ser alvos.
+        # A validacao de delegate_task recebe somente disponiveis; list_agents
+        # tambem expoe suspensoes para o delegador conhecer o prazo de retorno.
         tasks.tool_executor.set_active_agents_provider(plat.agent_pool.available_agents)
+        tasks.tool_executor.set_agent_suspensions_provider(plat.agent_pool.suspensions)
         tasks.tool_executor.set_agent_stats_provider(
             lambda agent_name: (
                 app.behavior_metrics.get_agent_summary(agent_name)

@@ -1,9 +1,10 @@
 """Componentes de `quimera.runtime.tools.delegate`."""
 from __future__ import annotations
 
+import inspect
 import json
 import logging
-import inspect
+import math
 import threading
 import time
 import uuid
@@ -276,6 +277,7 @@ class DelegateTools(ToolBase):
         self._delegate_fn: _DelegateFnProto | None = None
         self._background_delegate_fn: _DelegateFnProto | None = None
         self._active_agents_provider = None
+        self._agent_suspensions_provider = None
         self._agent_stats_provider = None
         self._orchestrator_provider = None
         self._progress_callback: Callable[[str], None] | None = None
@@ -298,6 +300,10 @@ class DelegateTools(ToolBase):
     def set_active_agents_provider(self, fn) -> None:
         """Injeta provider que retorna agentes ativos no momento da delegação."""
         self._active_agents_provider = fn
+
+    def set_agent_suspensions_provider(self, fn) -> None:
+        """Injeta suspensoes temporarias sem torna-las alvos delegaveis."""
+        self._agent_suspensions_provider = fn
 
     def set_agent_stats_provider(self, fn) -> None:
         """Injeta provider de métricas observadas por agente."""
@@ -443,10 +449,55 @@ class DelegateTools(ToolBase):
 
         return descriptor
 
+    def _resolve_agent_suspensions(self) -> dict[str, dict[str, object]]:
+        """Return compact temporary unavailability data indexed by agent."""
+        provider = self._agent_suspensions_provider
+        if not callable(provider):
+            return {}
+        try:
+            suspensions = provider() or []
+        except Exception as exc:  # noqa: BLE001 - optional availability metadata
+            logger.warning("list_agents: failed to read suspensions: %s", exc)
+            return {}
+
+        result: dict[str, dict[str, object]] = {}
+        for item in suspensions:
+            name = self._normalize_agent_identity(getattr(item, "name", None))
+            if not name and isinstance(item, dict):
+                name = self._normalize_agent_identity(item.get("name"))
+            if not name:
+                continue
+            remaining = getattr(item, "remaining_seconds", None)
+            reason = getattr(item, "reason", None)
+            if isinstance(item, dict):
+                remaining = item.get("remaining_seconds", remaining)
+                reason = item.get("reason", reason)
+            try:
+                retry_after = max(1, math.ceil(float(remaining)))
+            except (TypeError, ValueError, OverflowError):
+                retry_after = None
+            availability: dict[str, object] = {"available": False}
+            if retry_after is not None:
+                availability["retry_after_s"] = retry_after
+            if isinstance(reason, str) and reason.strip():
+                availability["reason"] = reason.strip()
+            result[name] = availability
+        return result
+
     def list_agents(self, call: ToolCall) -> ToolResult:
-        """Retorna catálogo compacto dos agentes ativos no pool da sessão."""
+        """Lista membros do pool; suspensos incluem available=false, retry_after_s e reason.
+
+        Agentes sem o campo available estao disponiveis para delegacao.
+        """
         agents = self._resolve_active_agents()
-        catalog = [self._build_agent_descriptor(agent) for agent in sorted(agents)]
+        suspended = self._resolve_agent_suspensions()
+        agents.update(suspended)
+        catalog = []
+        for agent in sorted(agents):
+            descriptor = self._build_agent_descriptor(agent)
+            if agent in suspended:
+                descriptor.update(suspended[agent])
+            catalog.append(descriptor)
         content = json.dumps(catalog, ensure_ascii=False, separators=(",", ":"))
         return ToolResult(ok=True, tool_name=call.name, content=content)
 
@@ -1526,6 +1577,22 @@ class DelegateTools(ToolBase):
         # A checagem acima estabelece o invariante; o callback principal só é
         # instalado por set_delegate_fn, que não aceita None.
         delegate_fn = cast(_DelegateFnProto, self._delegate_fn)
+        if callable(self._active_agents_provider) and not self._resolve_active_agents():
+            suspended = self._resolve_agent_suspensions()
+            retry_values = [
+                value["retry_after_s"]
+                for value in suspended.values()
+                if isinstance(value.get("retry_after_s"), int)
+            ]
+            detail = (
+                f" Primeiro agente suspenso deve voltar em {min(retry_values)} s."
+                if retry_values else ""
+            )
+            return ToolResult(
+                ok=False,
+                tool_name=call.name,
+                error=f"Nenhum agente esta disponivel para delegacao no momento.{detail}",
+            )
         arguments = call.arguments if isinstance(call.arguments, dict) else {}
         target_agent_raw = arguments.get("target_agent")
         request_raw = arguments.get("request")

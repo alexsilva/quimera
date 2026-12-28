@@ -252,6 +252,8 @@ open-world; elas não substituem a policy do servidor.
 
 A ferramenta `delegate_task` permite que qualquer agente MCP-capaz delegue trabalho a outro agente no pool da sessão (disponível apenas quando MCP está ativo).
 
+list_agents inclui os membros temporariamente suspensos: nesses casos, available=false, retry_after_s (segundos, arredondado para cima) e reason informam quando tentar novamente. Agentes sem available estão disponíveis. A validação de delegate_task continua aceitando somente agentes disponíveis.
+
 ### Perfis embutidos
 
 | Perfil | Tools expostas | Uso recomendado |
