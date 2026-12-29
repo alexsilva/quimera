@@ -5,7 +5,7 @@ import json
 import logging
 import weakref
 
-from ..models import ToolCall, ToolResult
+from ..models import ToolCall, ToolResult, TrajectoryEvent
 from ..policy import ToolPolicyError
 from ..tool_deferral import (
     DEFERRAL_STATE_KEY,
@@ -94,6 +94,14 @@ class ToolSearchTools:
                 "already_available": outcome["already_available"],
                 "unknown_tools": outcome["unknown"],
             },
+            trajectory_events=(
+                [TrajectoryEvent(
+                    category="discovery",
+                    description="Ferramentas descobertas e habilitadas: " + ", ".join(enabled[:12]),
+                    retention="relevant",
+                )]
+                if enabled else []
+            ),
         )
 
     @staticmethod

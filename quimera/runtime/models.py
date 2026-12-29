@@ -87,6 +87,7 @@ class ToolResult:
     truncated: bool = False
     data: dict[str, Any] = field(default_factory=dict)
     content_blocks: list[dict[str, Any]] = field(default_factory=list)
+    trajectory_events: list["TrajectoryEvent"] = field(default_factory=list)
 
     @staticmethod
     def _truncate_text(value: str, max_chars: int) -> tuple[str, bool]:
@@ -213,3 +214,11 @@ class ToolResult:
             or hint_truncated,
             "exit_code": self.exit_code,
         }
+
+@dataclass(frozen=True, slots=True)
+class TrajectoryEvent:
+    """Evento semântico explícito destinado à memória de trajetória do run."""
+
+    category: str
+    description: str
+    retention: str = "relevant"

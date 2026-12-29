@@ -8,7 +8,7 @@ from dataclasses import dataclass, asdict
 from typing import ClassVar
 
 from ..config import ToolRuntimeConfig
-from ..models import ToolCall, ToolResult
+from ..models import ToolCall, ToolResult, TrajectoryEvent
 from ..policy import ToolPolicyError
 from ._helpers import resolve_current_job_id
 from .base import ToolBase, ValidatableTool
@@ -142,6 +142,15 @@ class TodoTools(
                 ok=True,
                 tool_name=call.name,
                 content=json.dumps([asdict(t) for t in results], ensure_ascii=False),
+                trajectory_events=[TrajectoryEvent(
+                    category="state",
+                    retention="critical",
+                    description=(
+                        f"Plano de trabalho atualizado: {len(results)} item(ns); "
+                        f"{sum(t.status == 'done' for t in results)} concluído(s), "
+                        f"{sum(t.status == 'in_progress' for t in results)} em andamento."
+                    ),
+                )],
             )
         except Exception as exc:  # noqa: BLE001
             return ToolResult(ok=False, tool_name=call.name, error=str(exc))

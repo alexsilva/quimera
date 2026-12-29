@@ -19,7 +19,7 @@ from ..config import (
     ToolRuntimeConfig,
 )
 from ..errors import DelegationDispatchError
-from ..models import ToolCall, ToolResult
+from ..models import ToolCall, ToolResult, TrajectoryEvent
 from ..policy import ToolPolicyError
 from ...prompt_kinds import PromptKind
 from ...tasks.api import (
@@ -884,6 +884,31 @@ class DelegateTools(ToolBase):
         return self._delegate_async(call, steps, parallel)
 
     # ── synchronous execution core ───────────────────────────────────────
+
+    @staticmethod
+    def _attach_trajectory_event(result: ToolResult, steps: list[dict]) -> ToolResult:
+        """Anexa o desfecho confirmado da delegação sem copiar o conteúdo delegado."""
+        if not result.ok:
+            return result
+        agents = [
+            str(step.get("target_agent") or "").strip()
+            for step in steps
+            if str(step.get("target_agent") or "").strip()
+        ]
+        if not agents:
+            return result
+        data = result.data if isinstance(result.data, dict) else {}
+        status = "iniciada" if data.get("status") == "in_progress" else "concluída"
+        task_id = data.get("task_id")
+        detail = f"Delegação {status} para: {', '.join(agents[:6])}"
+        if task_id is not None:
+            detail += f" (task_id={task_id})"
+        result.trajectory_events.append(TrajectoryEvent(
+            category="outcome",
+            description=detail,
+            retention="critical",
+        ))
+        return result
 
     @staticmethod
     def _new_delegation_id() -> str:
@@ -1875,7 +1900,9 @@ class DelegateTools(ToolBase):
 
         if not wait:
             return self._attach_truncation_warnings(
-                self._delegate_async(call, steps, parallel),
+                self._attach_trajectory_event(
+                    self._delegate_async(call, steps, parallel), steps,
+                ),
                 truncation_warnings,
             )
 
@@ -1894,24 +1921,30 @@ class DelegateTools(ToolBase):
 
         if transport == "http_mcp":
             return self._attach_truncation_warnings(
-                self._delegate_http_async(
-                    call,
+                self._attach_trajectory_event(
+                    self._delegate_http_async(
+                        call,
+                        steps,
+                        parallel,
+                        cancel_checker=request_cancelled,
+                        request_cancel_event=request_cancel_event,
+                    ),
                     steps,
-                    parallel,
-                    cancel_checker=request_cancelled,
-                    request_cancel_event=request_cancel_event,
                 ),
                 truncation_warnings,
             )
 
         return self._attach_truncation_warnings(
-            self._execute_tracked_sync(
-                call,
+            self._attach_trajectory_event(
+                self._execute_tracked_sync(
+                    call,
+                    steps,
+                    parallel,
+                    delegate_fn,
+                    cancel_checker=request_cancelled,
+                    request_cancel_event=request_cancel_event,
+                ),
                 steps,
-                parallel,
-                delegate_fn,
-                cancel_checker=request_cancelled,
-                request_cancel_event=request_cancel_event,
             ),
             truncation_warnings,
         )

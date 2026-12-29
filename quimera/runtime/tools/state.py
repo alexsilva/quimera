@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Callable
 
 from ..config import ToolRuntimeConfig
-from ..models import ToolCall, ToolResult
+from ..models import ToolCall, ToolResult, TrajectoryEvent
 from .base import ToolBase
 
 
@@ -53,10 +53,29 @@ class StateTools(ToolBase):
         except Exception as exc:  # noqa: BLE001
             return ToolResult(ok=False, tool_name=call.name, error=f"Erro inesperado: {exc}")
 
+        events = []
+        if applied:
+            events.append(TrajectoryEvent(
+                category="state",
+                retention="critical",
+                description="Estado compartilhado atualizado nas chaves: "
+                + ", ".join(sorted(str(key) for key in updates)[:16]),
+            ))
+            for key, category in (("decisions", "decision"), ("evidence", "discovery")):
+                values = updates.get(key)
+                if isinstance(values, list):
+                    for value in values[-3:]:
+                        if isinstance(value, str) and value.strip():
+                            events.append(TrajectoryEvent(
+                                category=category,
+                                retention="critical",
+                                description=value.strip()[:240],
+                            ))
         return ToolResult(
             ok=bool(applied),
             tool_name=call.name,
             content="ok" if applied else "nenhuma chave válida aplicada",
+            trajectory_events=events,
         )
 
 
