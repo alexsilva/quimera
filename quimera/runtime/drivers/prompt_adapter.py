@@ -23,7 +23,14 @@ _MULTIMODAL_USER_BLOCKS = frozenset({"current_turn", "task_delegation", "task_re
 
 _CONVERSATION_ENTRY_RE = re.compile(r"(?m)^\[([^\]\n]+)\]:[ \t]?(.*)$")
 _HUMAN_NAME_RE = re.compile(r"(?im)^Usu[aá]rio humano:\s*(.+?)\s*$")
-_SELF_NAME_RE = re.compile(r"(?im)^Voc[eê] [eé]\s+(.+?)\.?\s*$")
+# Formato compacto atual do header:
+# "Você é {agent}, em uma conversa com o usuário humano {user_name}...".
+_HUMAN_INLINE_NAME_RE = re.compile(
+    r"(?im)\bem uma conversa com o usu[aá]rio humano\s+"
+    r"(.+?)(?:\s+e outros agentes de IA)?\.\s*$"
+)
+# Aceita o formato atual (separado por vírgula) e o antigo ("Você é X.").
+_SELF_NAME_RE = re.compile(r"(?im)^Voc[eê] [eé]\s+([^,\n]+?)(?:,|\s*\.?\s*$)")
 _AGENT_NAMES_RE = re.compile(r"(?im)^Agentes de IA nesta conversa:\s*(.+?)\s*$")
 _GENERIC_HUMAN_ROLES = frozenset({"human", "user", "usuário", "usuario"})
 
@@ -111,7 +118,8 @@ def _human_role_names(blocks) -> set[str]:
     for block in blocks:
         if block.name != "header":
             continue
-        match = _HUMAN_NAME_RE.search(str(block.content or ""))
+        header = str(block.content or "")
+        match = _HUMAN_NAME_RE.search(header) or _HUMAN_INLINE_NAME_RE.search(header)
         if match:
             names.add(match.group(1).strip().casefold())
     return names

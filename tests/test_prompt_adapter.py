@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import base64
+from unittest.mock import MagicMock
 
 import pytest
 
+from quimera.context import ContextManager
+from quimera.prompt import PromptBuilder
 from quimera.prompt_kinds import PromptKind
 from quimera.prompt_templates import PromptText
 from quimera.runtime.drivers.prompt_adapter import (
@@ -68,6 +71,96 @@ def test_build_openai_messages_can_restore_recent_conversation_roles_for_codexcl
     assert messages[1]["content"] == "investigue o erro"
     assert messages[2]["content"] == "vou verificar\nlinha complementar"
     assert messages[-1]["content"] == "corrija agora"
+
+
+def test_split_recent_conversation_parses_compact_header_format():
+    """Header atual (sem lista de agentes) preserva papéis de humano e do eu."""
+    prompt = (
+        '<header title="Identificação">\n'
+        'Você é CODEX-GPT-5-6, em uma conversa com o usuário humano ALEX '
+        'e outros agentes de IA.\n'
+        '</header>\n'
+        '<recent_conversation title="Conversa recente">\n'
+        '[ALEX]: analisa isso\n'
+        '[CLAUDE-FABLE]: já olhei o arquivo\n'
+        '[CODEX-GPT-5-6]: vou revisar\n'
+        '</recent_conversation>\n'
+        '<current_turn title="Pedido atual de ALEX">segue</current_turn>'
+    )
+
+    messages = _build_openai_messages_from_prompt(
+        _rendered(prompt),
+        split_recent_conversation=True,
+    )
+
+    assert [message["role"] for message in messages] == [
+        "system", "user", "user", "assistant", "user",
+    ]
+    assert messages[1]["content"] == "analisa isso"
+    assert messages[2]["content"] == "[CLAUDE-FABLE]: já olhei o arquivo"
+    assert messages[3]["content"] == "vou revisar"
+
+
+def test_split_recent_conversation_parses_compact_header_single_agent():
+    """Header compacto sem outros agentes mantém a mesma reconstrução de papéis."""
+    prompt = (
+        '<header title="Identificação">\n'
+        'Você é CODEX, em uma conversa com o usuário humano ALEX.\n'
+        '</header>\n'
+        '<recent_conversation title="Conversa recente">\n'
+        '[ALEX]: pedido\n'
+        '[CODEX]: resposta\n'
+        '</recent_conversation>\n'
+        '<current_turn title="Pedido atual de ALEX">continua</current_turn>'
+    )
+
+    messages = _build_openai_messages_from_prompt(
+        _rendered(prompt),
+        split_recent_conversation=True,
+    )
+
+    assert [message["role"] for message in messages] == [
+        "system", "user", "assistant", "user",
+    ]
+    assert messages[1]["content"] == "pedido"
+    assert messages[2]["content"] == "resposta"
+
+
+def test_split_recent_conversation_roundtrips_real_prompt_builder_header():
+    """Header real do PromptBuilder continua reconstruindo papéis no adapter."""
+    context_manager = MagicMock(spec=ContextManager)
+    context_manager.load.return_value = ""
+    builder = PromptBuilder(
+        context_manager=context_manager,
+        user_name="ALEX",
+        active_agents=["codex", "claude"],
+    )
+    prompt = builder.build(
+        agent="codex",
+        history=[
+            {"role": "human", "content": "pedido anterior"},
+            {"role": "codex", "content": "resposta do próprio agente"},
+            {"role": "claude", "content": "fala de outro agente"},
+            {"role": "human", "content": "pedido atual"},
+        ],
+    )
+
+    messages = _build_openai_messages_from_prompt(
+        prompt,
+        split_recent_conversation=True,
+    )
+
+    assert (
+        "Você é codex, em uma conversa com o usuário humano ALEX "
+        "e outros agentes de IA."
+    ) in messages[0]["content"]
+    assert [message["role"] for message in messages[2:]] == [
+        "user", "assistant", "user", "user",
+    ]
+    assert messages[2]["content"] == "pedido anterior"
+    assert messages[3]["content"] == "resposta do próprio agente"
+    assert messages[4]["content"] == "[CLAUDE]: fala de outro agente"
+    assert messages[5]["content"] == "pedido atual"
 
 
 def test_split_recent_conversation_keeps_other_agents_as_labeled_user():
