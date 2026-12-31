@@ -1,4 +1,5 @@
 """Componentes de `quimera.config`."""
+import math
 from pathlib import Path
 
 from .config_store import read_json_object, update_json_object, write_json_object
@@ -9,6 +10,7 @@ DEFAULT_USER_NAME = ">>>"
 DEFAULT_HISTORY_WINDOW = 12
 DEFAULT_AUTO_SUMMARIZE_THRESHOLD = 30
 DEFAULT_IDLE_TIMEOUT_SECONDS = 360
+DEFAULT_MAX_AGENT_EXECUTION_HOURS = 1
 DEFAULT_MAX_AGENT_EXECUTION_SECONDS = 3600
 DEFAULT_MAX_CONVERSATION_ENTRY_CHARS = 8000
 DEFAULT_MAX_PROMPT_CHARS = 128000
@@ -82,21 +84,49 @@ class ConfigManager:
         """Define idle timeout seconds."""
         self._update(idle_timeout_seconds=value if type(value) is int and value > 0 else None)
 
+    @staticmethod
+    def _normalize_positive_hours(value) -> int | float | None:
+        """Aceita horas positivas (inteiro ou decimal) e normaliza inteiros."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        if not math.isfinite(value) or value <= 0:
+            return None
+        if float(value).is_integer():
+            return int(value)
+        return float(value)
+
+    @property
+    def max_agent_execution_hours(self) -> int | float:
+        """Tempo máximo de execução do agente exposto na config em horas."""
+        data = self._load()
+        hours = self._normalize_positive_hours(data.get("max_agent_execution_hours"))
+        if hours is not None:
+            return hours
+        legacy = data.get("max_agent_execution_seconds")
+        if type(legacy) is int and legacy > 0:
+            normalized = self._normalize_positive_hours(legacy / 3600)
+            if normalized is not None:
+                return normalized
+        return DEFAULT_MAX_AGENT_EXECUTION_HOURS
+
+    def set_max_agent_execution_hours(self, value: int | float | None) -> None:
+        """Persiste o tempo máximo do agente em horas; migra a chave legada."""
+        self._update(
+            max_agent_execution_hours=self._normalize_positive_hours(value),
+            max_agent_execution_seconds=None,
+        )
+
     @property
     def max_agent_execution_seconds(self) -> int:
         """Retorna o tempo máximo total permitido para uma execução de agente."""
-        value = self._load().get("max_agent_execution_seconds")
-        if type(value) is int and value > 0:
-            return value
-        return DEFAULT_MAX_AGENT_EXECUTION_SECONDS
+        return int(round(self.max_agent_execution_hours * 3600))
 
     def set_max_agent_execution_seconds(self, value: int | None) -> None:
-        """Persiste o tempo máximo total permitido para uma execução de agente."""
-        self._update(
-            max_agent_execution_seconds=(
-                value if type(value) is int and value > 0 else None
-            )
-        )
+        """Persiste em horas o limite informado em segundos pela API interna."""
+        hours = None
+        if type(value) is int and value > 0:
+            hours = self._normalize_positive_hours(value / 3600)
+        self.set_max_agent_execution_hours(hours)
 
     @property
     def workflow_limits(self) -> dict:

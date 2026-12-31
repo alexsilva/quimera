@@ -14,6 +14,7 @@ class TestConfigManagerBasics:
             DEFAULT_HISTORY_WINDOW,
             DEFAULT_AUTO_SUMMARIZE_THRESHOLD,
             DEFAULT_IDLE_TIMEOUT_SECONDS,
+            DEFAULT_MAX_AGENT_EXECUTION_HOURS,
             DEFAULT_MAX_AGENT_EXECUTION_SECONDS,
         )
 
@@ -21,6 +22,7 @@ class TestConfigManagerBasics:
         assert DEFAULT_HISTORY_WINDOW == 12
         assert DEFAULT_AUTO_SUMMARIZE_THRESHOLD == 30
         assert DEFAULT_IDLE_TIMEOUT_SECONDS == 360
+        assert DEFAULT_MAX_AGENT_EXECUTION_HOURS == 1
         assert DEFAULT_MAX_AGENT_EXECUTION_SECONDS == 3600
 
 
@@ -114,14 +116,14 @@ def test_property_invalid_type_falls_back(tmp_path, prop, invalid_value, expecte
     ("idle_timeout_seconds", "set_idle_timeout_seconds", 90, True),
     ("idle_timeout_seconds", "set_idle_timeout_seconds", None, False),
     (
-        "max_agent_execution_seconds",
-        "set_max_agent_execution_seconds",
-        1800,
+        "max_agent_execution_hours",
+        "set_max_agent_execution_hours",
+        0.5,
         True,
     ),
     (
-        "max_agent_execution_seconds",
-        "set_max_agent_execution_seconds",
+        "max_agent_execution_hours",
+        "set_max_agent_execution_hours",
         None,
         False,
     ),
@@ -137,7 +139,7 @@ def test_setter_writes_config(tmp_path, prop, setter, value, expected_key_presen
         "user_name": "Old",
         "history_window": 10,
         "idle_timeout_seconds": 111,
-        "max_agent_execution_seconds": 2222,
+        "max_agent_execution_hours": 2,
         "auto_summarize_threshold": 22,
     }))
     cm = ConfigManager(config_file)
@@ -147,6 +149,38 @@ def test_setter_writes_config(tmp_path, prop, setter, value, expected_key_presen
         assert data[prop] == value
     else:
         assert prop not in data
+
+
+def test_max_agent_execution_hours_property_and_legacy_migration(tmp_path):
+    """Horas são persistidas; segundos legados continuam legíveis e migram."""
+    from quimera.config import ConfigManager
+
+    config_file = tmp_path / "config.json"
+    config_file.write_text(json.dumps({"max_agent_execution_seconds": 5400}))
+    cm = ConfigManager(config_file)
+    assert cm.max_agent_execution_hours == 1.5
+    assert cm.max_agent_execution_seconds == 5400
+
+    cm.set_max_agent_execution_hours(2)
+    data = json.loads(config_file.read_text())
+    assert data == {"max_agent_execution_hours": 2}
+
+    cm.set_max_agent_execution_seconds(7200)
+    data = json.loads(config_file.read_text())
+    assert data == {"max_agent_execution_hours": 2}
+    assert ConfigManager(config_file).max_agent_execution_seconds == 7200
+
+
+def test_max_agent_execution_hours_rejects_invalid_values(tmp_path):
+    """Valores inválidos voltam ao default em horas e segundos."""
+    from quimera.config import ConfigManager
+
+    for invalid in (0, -1, "2", True, float("inf"), float("nan")):
+        config_file = tmp_path / "config.json"
+        config_file.write_text(json.dumps({"max_agent_execution_hours": invalid}))
+        cm = ConfigManager(config_file)
+        assert cm.max_agent_execution_hours == 1
+        assert cm.max_agent_execution_seconds == 3600
 
 
 def test_workspace_policy_property_and_setter(tmp_path):

@@ -5584,7 +5584,7 @@ def test_config_screen_applies_agent_timeouts_to_config_and_live_client(tmp_path
         "#cfg_history_window": "12",
         "#cfg_auto_summarize": "30",
         "#cfg_idle_timeout": "180",
-        "#cfg_max_agent_execution": "7200",
+        "#cfg_max_agent_execution": "2",
         "#cfg_workspace_policy": "developer",
         "#cfg_sandbox": "off",
         "#cfg_visibility": "full",
@@ -5603,6 +5603,7 @@ def test_config_screen_applies_agent_timeouts_to_config_and_live_client(tmp_path
         screen.action_save()
 
     assert config.idle_timeout_seconds == 180
+    assert config.max_agent_execution_hours == 2
     assert config.max_agent_execution_seconds == 7200
     assert live_client.idle_timeout == 180
     assert live_client.max_execution_seconds == 7200
@@ -5634,7 +5635,7 @@ def test_config_screen_applies_sandbox_through_live_facade(tmp_path):
         "#cfg_history_window": "12",
         "#cfg_auto_summarize": "30",
         "#cfg_idle_timeout": "180",
-        "#cfg_max_agent_execution": "7200",
+        "#cfg_max_agent_execution": "2",
         "#cfg_workspace_policy": "developer",
         "#cfg_sandbox": "on",
         "#cfg_visibility": "full",
@@ -5672,7 +5673,7 @@ def test_config_screen_keeps_open_when_sandbox_activation_fails(tmp_path):
         "#cfg_history_window": "12",
         "#cfg_auto_summarize": "30",
         "#cfg_idle_timeout": "180",
-        "#cfg_max_agent_execution": "7200",
+        "#cfg_max_agent_execution": "2",
         "#cfg_workspace_policy": "strict",
         "#cfg_sandbox": "on",
         "#cfg_visibility": "summary",
@@ -5712,9 +5713,53 @@ def test_config_screen_shows_total_agent_timeout_field(tmp_path):
             await pilot.pause()
 
             field = app.screen.query_one("#cfg_max_agent_execution", Input)
-            assert field.value == "5400"
+            assert field.value == "1.5"
 
     asyncio.run(run_test())
+
+
+def test_config_screen_accepts_decimal_hours_with_comma(tmp_path):
+    """O campo em horas aceita decimal com vírgula e converte para segundos."""
+    from quimera.config import ConfigManager
+
+    config = ConfigManager(tmp_path / "config.json")
+    live_client = SimpleNamespace(idle_timeout=1, max_execution_seconds=2)
+    quimera_app = SimpleNamespace(
+        config=config,
+        threads=1,
+        agent_client=live_client,
+        idle_timeout_seconds=1,
+        prompt_builder=None,
+        renderer=None,
+        get_sandbox_enabled=lambda: False,
+    )
+    parent_app = Mock()
+    parent_app.query_one.return_value = Mock()
+    screen = ConfigScreen(quimera_app, parent_app)
+    values = {
+        "#cfg_user_name": "Alex",
+        "#cfg_history_window": "12",
+        "#cfg_auto_summarize": "30",
+        "#cfg_idle_timeout": "180",
+        "#cfg_max_agent_execution": "1,5",
+        "#cfg_workspace_policy": "developer",
+        "#cfg_sandbox": "off",
+        "#cfg_visibility": "full",
+        "#cfg_threads": "1",
+        "#cfg_theme": config.theme,
+        "#cfg_density": config.density,
+    }
+
+    with patch.object(
+        screen,
+        "query_one",
+        side_effect=lambda selector, _widget_type=None: SimpleNamespace(value=values[selector]),
+    ), patch.object(screen, "dismiss"):
+        screen.action_save()
+
+    assert config.max_agent_execution_hours == 1.5
+    assert config.max_agent_execution_seconds == 5400
+    assert live_client.max_execution_seconds == 5400
 
 
 def test_config_screen_keeps_close_and_actions_outside_scrollable_fields(tmp_path):

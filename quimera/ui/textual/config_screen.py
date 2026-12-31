@@ -1,6 +1,8 @@
 """Janela popup de configuração do Quimera."""
 from __future__ import annotations
 
+import math
+
 from typing import TYPE_CHECKING, ClassVar
 from textual.app import ComposeResult
 from textual.binding import BindingType
@@ -126,9 +128,9 @@ class ConfigScreen(ModalScreen[None]):
                 yield Label("Timeout Inativo (segundos):")
                 yield Input(value=str(self.config.idle_timeout_seconds), id="cfg_idle_timeout")
 
-                yield Label("Tempo Máximo do Agente (segundos):")
+                yield Label("Tempo Máximo do Agente (horas):")
                 yield Input(
-                    value=str(self.config.max_agent_execution_seconds),
+                    value=f"{self.config.max_agent_execution_hours:g}",
                     id="cfg_max_agent_execution",
                 )
 
@@ -224,14 +226,19 @@ class ConfigScreen(ModalScreen[None]):
             return
 
         try:
-            max_agent_execution = int(
+            max_agent_execution_hours = float(
                 self.query_one("#cfg_max_agent_execution", Input).value
+                .strip()
+                .replace(",", ".")
             )
+            if not math.isfinite(max_agent_execution_hours) or max_agent_execution_hours <= 0:
+                raise ValueError
+            max_agent_execution = int(round(max_agent_execution_hours * 3600))
             if max_agent_execution <= 0:
                 raise ValueError
         except ValueError:
             self.parent_app.notify(
-                "Tempo máximo do agente deve ser um número inteiro positivo.",
+                "Tempo máximo do agente deve ser um número positivo de horas.",
                 severity="error",
             )
             return
@@ -287,7 +294,7 @@ class ConfigScreen(ModalScreen[None]):
         self.config.set_history_window(history_window)
         self.config.set_auto_summarize_threshold(auto_summarize)
         self.config.set_idle_timeout_seconds(idle_timeout)
-        self.config.set_max_agent_execution_seconds(max_agent_execution)
+        self.config.set_max_agent_execution_hours(max_agent_execution_hours)
         self.config.set_theme(str(theme))
         self.config.set_density(str(density))
         threads_changed = threads != getattr(self.quimera_app, "threads", threads)

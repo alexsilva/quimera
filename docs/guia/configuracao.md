@@ -97,8 +97,12 @@ quando o `bubblewrap` não está instalado ou não funciona no sistema.
   inspecionar os slots e parar apenas uma execução. Fora da TUI, use
   `/stop [#número|agente]`.
 - `--idle-timeout N` define o limite de silêncio do agente, sem stdout.
-- Na janela `/config`, **Tempo Máximo do Agente** limita a duração total de
-  cada execução, incluindo o tempo gasto em tools. O padrão é 3.600 segundos.
+- Na janela `/config` e na chave `max_agent_execution_hours` do `config.json`,
+  **Tempo Máximo do Agente** limita a duração total de cada execução, incluindo
+  o tempo gasto em tools. O valor é informado em horas (aceita decimais, ex.
+  `1.5`); internamente o código continua usando segundos. O padrão é 1 hora
+  (3.600 segundos). A chave legada `max_agent_execution_seconds` ainda é lida
+  para compatibilidade e é migrada para horas na próxima gravação.
 
 ## Diretório de trabalho
 
