@@ -91,7 +91,6 @@ def test_mcp_configuration_commits_both_fields_together(tmp_path, monkeypatch):
 @pytest.mark.parametrize("key,default", [
     ("history_window", 12),
     ("idle_timeout_seconds", 360),
-    ("max_agent_execution_hours", 1),
     ("auto_summarize_threshold", 24),
 ])
 def test_boolean_is_not_accepted_as_numeric_setting(tmp_path, key, default):
@@ -101,6 +100,20 @@ def test_boolean_is_not_accepted_as_numeric_setting(tmp_path, key, default):
     assert getattr(config, key) == default
     getattr(config, "set_" + key)(True)
     assert key not in read_json_object(path)
+
+
+def test_boolean_is_rejected_as_agent_execution_hours(tmp_path):
+    """Horas seguem contrato estrito: bool inválido não vira valor nem apaga o válido."""
+    path = tmp_path / "config.json"
+    write_json_object(path, {"max_agent_execution_hours": True})
+    config = ConfigManager(path)
+    assert config.max_agent_execution_hours == 1
+    assert config.max_agent_execution_seconds == 3600
+
+    config.set_max_agent_execution_hours(2)
+    with pytest.raises(ValueError):
+        config.set_max_agent_execution_hours(True)
+    assert read_json_object(path) == {"max_agent_execution_hours": 2}
 
 
 def test_connection_override_unchanged_when_persistence_fails(tmp_path, monkeypatch):

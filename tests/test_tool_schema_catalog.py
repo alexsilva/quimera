@@ -19,10 +19,12 @@ from quimera.runtime.tools import tasks as tasks_tools
 from quimera.runtime.tools import todo as todo_tools
 from quimera.runtime.tools import tui as tui_tools
 
+# Atualizado após f2de946 (rate_delegation e descrições de delegate_task/list_agents).
 _EXPECTED_SCHEMA_FINGERPRINT = (
     "f6a69884e68a97fc2f43bcf538795161cd9584f2b06449315599466fc48d0195"
 )
-# Contrato anterior às tools de workflow: as 61 tools existentes não mudaram.
+# Contrato anterior às tools de workflow: as 61 tools existentes não mudaram
+# de estrutura; delegate_task/list_agents tiveram apenas as descrições revisadas.
 _PRE_WORKFLOWS_SCHEMA_FINGERPRINT = (
     "1bdd6ae266da7ea72e47e39772cb350acbf25e2f8b738a8412bac7d83c315ff6"
 )
