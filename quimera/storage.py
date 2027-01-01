@@ -1,12 +1,15 @@
 """Componentes de `quimera.storage`."""
 import json
+import os
 import re
+import tempfile
 from datetime import datetime, timedelta, MINYEAR
 from pathlib import Path
 from uuid import uuid4
 
 SHARED_STATE_TTL_HOURS = 24
 HISTORY_TTL_HOURS = 72
+CURRENT_SESSION_SCHEMA_VERSION = 1
 
 _SESSION_TIMESTAMP_RE = re.compile(r"sessao-(\d{4}-\d{2}-\d{2}-\d{6})\.json$")
 
@@ -16,6 +19,36 @@ INTERACTIVE_SESSION = "interactive"
 #: mas fora da restauração de histórico das sessões seguintes.
 HEADLESS_SESSION = "headless"
 SESSION_MODES = (INTERACTIVE_SESSION, HEADLESS_SESSION)
+
+
+def _migrate_session_snapshot(data: dict) -> dict | None:
+    """Migra um snapshot JSON para o schema atual de forma determinística.
+
+    Snapshots legados (sem ``schema_version``) são versão 0. Versões inválidas
+    ou futuras retornam ``None`` para que o chamador ignore o arquivo sem
+    apagá-lo, preservando o conteúdo para inspeção/recuperação.
+    """
+    if "schema_version" not in data:
+        version = 0
+    else:
+        raw_version = data.get("schema_version")
+        if isinstance(raw_version, bool) or not isinstance(raw_version, int):
+            return None
+        version = raw_version
+    if version < 0 or version > CURRENT_SESSION_SCHEMA_VERSION:
+        return None
+
+    migrated = dict(data)
+    messages = migrated.get("messages", [])
+    if not isinstance(messages, list):
+        messages = []
+    shared_state = migrated.get("shared_state", {})
+    if not isinstance(shared_state, dict):
+        shared_state = {}
+    migrated["messages"] = messages
+    migrated["shared_state"] = shared_state
+    migrated["schema_version"] = CURRENT_SESSION_SCHEMA_VERSION
+    return migrated
 
 
 class SessionStorage:
@@ -61,16 +94,30 @@ class SessionStorage:
             file.write(f"[{timestamp}] [{role.upper()}] {content}\n")
 
     def save_history(self, history, shared_state=None):
-        """Persiste history."""
+        """Persiste history em snapshot JSON de forma atômica."""
         payload = {
             "session_id": self.history_file.stem,
             "mode": self.mode,
+            "schema_version": CURRENT_SESSION_SCHEMA_VERSION,
             "saved_at": datetime.now().isoformat(timespec="seconds"),
             "messages": history,
             "shared_state": shared_state or {},
         }
-        with self.history_file.open("w", encoding="utf-8") as file:
-            json.dump(payload, file, ensure_ascii=False, indent=2)
+        parent = self.history_file.parent
+        parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(
+            prefix=f".{self.history_file.name}.",
+            suffix=".tmp",
+            dir=parent,
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
+                json.dump(payload, file, ensure_ascii=False, indent=2)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temporary, self.history_file)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
     @staticmethod
     def _normalize_sort_datetime(value: datetime) -> datetime:
@@ -124,6 +171,10 @@ class SessionStorage:
 
             if not isinstance(data, dict):
                 continue
+            migrated = _migrate_session_snapshot(data)
+            if migrated is None:
+                continue
+            data = migrated
             if data.get("mode") == HEADLESS_SESSION:
                 continue
             # O diretório recebido já pertence ao Workspace atual; o
