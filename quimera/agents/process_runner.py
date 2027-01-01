@@ -58,7 +58,13 @@ class ProcessRunner:
         self._rate_limit_detected_monotonic_at: float | None = None
         self._rate_checked = 0
         self._last_stdout_time = time.monotonic()
-        self._last_stdout_total = 0
+        # Inicializa coerente com o holder para não tratar estado pré-existente
+        # como atividade nova (ex.: holder reaproveitado ou pré-populado).
+        # Usa stdout_activity (contador monotônico) quando presente no holder;
+        # holders legados sem a chave usam stdout_total como fallback. Não
+        # injetamos a chave aqui para preservar o fallback em holders legados.
+        self._last_stdout_total = int(result_holder.get("stdout_total", 0) or 0)
+        self._last_stdout_activity = int(result_holder.get("stdout_activity", 0) or 0)
 
     def notify_rate_limit(self) -> None:
         """Registra detecção de rate limit (pode ser chamado externamente em modo ao vivo)."""
@@ -161,11 +167,23 @@ class ProcessRunner:
                 self.stderr_thread.join(2)
                 return self.CANCELLED
 
-            # Detecta nova atividade de stdout para resetar o timer de idle
-            current_total = self.result_holder.get("stdout_total", 0)
-            if current_total != self._last_stdout_total:
-                self._last_stdout_time = time.monotonic()
-                self._last_stdout_total = current_total
+            # Detecta nova atividade de stdout para resetar o timer de idle.
+            # Prefere o contador monotônico stdout_activity quando a chave
+            # existe (nunca diminui, mesmo com eviction do buffer limitado).
+            # Fallback legado: stdout_total, para result_holders antigos.
+            if (
+                "stdout_activity" in self.result_holder
+                and self.result_holder["stdout_activity"] is not None
+            ):
+                current_activity = self.result_holder["stdout_activity"]
+                if current_activity != self._last_stdout_activity:
+                    self._last_stdout_time = time.monotonic()
+                    self._last_stdout_activity = current_activity
+            else:
+                current_total = self.result_holder.get("stdout_total", 0)
+                if current_total != self._last_stdout_total:
+                    self._last_stdout_time = time.monotonic()
+                    self._last_stdout_total = current_total
 
             # Em modo silencioso, detecta rate limit no stderr acumulado
             if log_queue is None:

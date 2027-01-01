@@ -22,6 +22,65 @@ def wired(monkeypatch):
     return bundles
 
 
+def test_app_wires_max_execution_hours_override_into_agent_client(tmp_path):
+    """--max-execution-hours precisa chegar ao AgentClient via AppOptions."""
+    from quimera.app.core import QuimeraApp
+
+    app = QuimeraApp(
+        tmp_path,
+        max_execution_hours=1.5,
+        input_gate_factory=lambda **kwargs: MagicMock(),
+    )
+    try:
+        assert app.agent_client.max_execution_seconds == 5400
+    finally:
+        app.close()
+
+
+def test_app_rejects_invalid_max_execution_hours_override(tmp_path):
+    """Override inválido explícito não pode ser silenciosamente ignorado."""
+    import pytest
+
+    from quimera.app.core import QuimeraApp
+
+    with pytest.raises(ValueError):
+        QuimeraApp(
+            tmp_path,
+            max_execution_hours=999,
+            input_gate_factory=lambda **kwargs: MagicMock(),
+        )
+
+
+def test_app_wires_mcp_pending_probe_scoped_by_client(tmp_path):
+    """O pause_idle_if do client consulta pendências MCP escopadas ao seu id."""
+    from types import SimpleNamespace
+
+    from quimera.app.core import QuimeraApp
+
+    app = QuimeraApp(
+        tmp_path,
+        input_gate_factory=lambda **kwargs: MagicMock(),
+    )
+    try:
+        client_id = app.agent_client.mcp_client_id
+        app.internal_mcp_server = SimpleNamespace(
+            has_pending_calls=True,
+            has_pending_calls_for=lambda cid: cid == client_id,
+        )
+
+        assert app.agent_client.pause_idle_if() is True
+        assert app._has_mcp_pending_for(client_id) is True
+        assert app._has_mcp_pending_for("agent-client:outro") is False
+
+        # Servidor legado sem consulta por client mantém o fallback global.
+        app.internal_mcp_server = SimpleNamespace(has_pending_calls=True)
+        assert app._has_mcp_pending_for(client_id) is True
+        app.internal_mcp_server = SimpleNamespace(has_pending_calls=False)
+        assert app._has_mcp_pending_for(client_id) is False
+    finally:
+        app.close()
+
+
 def test_wire_routes_tool_delegate_through_isolated_dispatch(wired):
     """A tool delegate (socket interno) não pode usar o delegate do fluxo principal.
 

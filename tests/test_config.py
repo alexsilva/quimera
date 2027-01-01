@@ -183,6 +183,117 @@ def test_max_agent_execution_hours_rejects_invalid_values(tmp_path):
         assert cm.max_agent_execution_seconds == 3600
 
 
+def test_max_agent_execution_hours_accepts_decimals_ceiling_and_rejects_overflow(tmp_path):
+    """Aceita decimais/vírgula via parser, respeita teto e não estoura para 1e305."""
+    from quimera.config import (
+        ConfigManager,
+        MAX_AGENT_EXECUTION_HOURS,
+        normalize_max_agent_execution_hours,
+        parse_max_agent_execution_hours,
+    )
+
+    assert parse_max_agent_execution_hours("1,5") == 1.5
+    assert parse_max_agent_execution_hours(" 2.0 ") == 2
+    assert parse_max_agent_execution_hours(168) == 168
+    assert parse_max_agent_execution_hours(MAX_AGENT_EXECUTION_HOURS) == MAX_AGENT_EXECUTION_HOURS
+    # menor valor aceitável que gera >= 1s
+    assert parse_max_agent_execution_hours(1 / 3600) == pytest.approx(1 / 3600)
+    assert parse_max_agent_execution_hours("0.001") == 0.001
+
+    for invalid in (0, -1, "0", "-0.5", "nan", "inf", "-inf", "1e305", 169, "168,1", True, None, "", 0.0001, "0.0001"):
+        with pytest.raises((ValueError, TypeError)):
+            parse_max_agent_execution_hours(invalid)
+        assert normalize_max_agent_execution_hours(invalid) is None
+
+    cm = ConfigManager(tmp_path / "config.json")
+    cm.set_max_agent_execution_hours(1.5)
+    assert cm.max_agent_execution_hours == 1.5
+    assert cm.max_agent_execution_seconds == 5400
+
+    # teto máximo aceito
+    cm.set_max_agent_execution_hours(168)
+    assert cm.max_agent_execution_hours == 168
+    assert cm.max_agent_execution_seconds == 168 * 3600
+
+    # acima do teto / overflow não persiste valor absurdo e não apaga o válido
+    with pytest.raises(ValueError):
+        cm.set_max_agent_execution_hours(1e305)
+    assert cm.max_agent_execution_hours == 168
+    assert cm.max_agent_execution_seconds == 168 * 3600
+    data = json.loads((tmp_path / "config.json").read_text())
+    assert data["max_agent_execution_hours"] == 168
+
+    # legado gigante também não estoura
+    (tmp_path / "legacy.json").write_text(json.dumps({"max_agent_execution_seconds": 10**30}))
+    legacy = ConfigManager(tmp_path / "legacy.json")
+    assert legacy.max_agent_execution_hours == 1
+    assert legacy.max_agent_execution_seconds == 3600
+
+
+def test_max_agent_execution_hours_rejects_giant_int_without_overflow(tmp_path):
+    """Inteiro gigante (10**400) deve ser tratado como inválido, sem OverflowError."""
+    from quimera.config import (
+        ConfigManager,
+        normalize_max_agent_execution_hours,
+        parse_max_agent_execution_hours,
+    )
+
+    huge = 10**400
+    with pytest.raises(ValueError):
+        parse_max_agent_execution_hours(huge)
+    assert normalize_max_agent_execution_hours(huge) is None
+
+    config_file = tmp_path / "config.json"
+    config_file.write_text(json.dumps({"max_agent_execution_hours": 1}))
+    cm = ConfigManager(config_file)
+    # setter rejeita o valor sem estourar e preserva a config válida
+    with pytest.raises(ValueError):
+        cm.set_max_agent_execution_hours(huge)  # type: ignore[arg-type]
+    assert cm.max_agent_execution_hours == 1
+    assert cm.max_agent_execution_seconds == 3600
+
+
+def test_set_max_agent_execution_seconds_rejects_invalid_without_clearing(tmp_path):
+    """Setter em segundos segue a mesma regra estrita do setter em horas."""
+    from quimera.config import ConfigManager
+
+    config_file = tmp_path / "config.json"
+    cm = ConfigManager(config_file)
+    cm.set_max_agent_execution_hours(2)
+
+    for invalid in (0, -1, True, 7200.5, "7200", 169 * 3600, 10**400):
+        with pytest.raises(ValueError):
+            cm.set_max_agent_execution_seconds(invalid)  # type: ignore[arg-type]
+        assert cm.max_agent_execution_hours == 2
+        assert cm.max_agent_execution_seconds == 7200
+
+    cm.set_max_agent_execution_seconds(3600)
+    assert cm.max_agent_execution_hours == 1
+    assert cm.max_agent_execution_seconds == 3600
+
+    cm.set_max_agent_execution_seconds(None)
+    assert cm.max_agent_execution_hours == 1
+    assert "max_agent_execution_hours" not in json.loads(config_file.read_text())
+
+
+def test_legacy_giant_hours_overflow_falls_back_to_default(tmp_path):
+    """Legado em horas com inteiro gigante não deve causar OverflowError na divisão/cálculo."""
+    from quimera.config import ConfigManager
+
+    config_file = tmp_path / "config.json"
+    config_file.write_text(json.dumps({"max_agent_execution_hours": 10**400}))
+    cm = ConfigManager(config_file)
+    assert cm.max_agent_execution_hours == 1
+    assert cm.max_agent_execution_seconds == 3600
+
+    # legado em segundos gigante também não deve estourar na divisão
+    legacy_seconds = tmp_path / "legacy_seconds.json"
+    legacy_seconds.write_text(json.dumps({"max_agent_execution_seconds": 10**400}))
+    legacy = ConfigManager(legacy_seconds)
+    assert legacy.max_agent_execution_hours == 1
+    assert legacy.max_agent_execution_seconds == 3600
+
+
 def test_workspace_policy_property_and_setter(tmp_path):
     """Test workspace_policy reads and persists valid presets."""
     from quimera.config import ConfigManager

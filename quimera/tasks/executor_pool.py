@@ -654,6 +654,18 @@ class TaskExecutorPool:
         )
         _muted = self.get_show_muted_message()
         session_state = self.get_session_state()
+        # Herda o probe escopado do client do chat quando disponível; o novo
+        # client recebe um mcp_client_id próprio, então chamadas MCP de um
+        # agente não pausam o idle de outro. Clients legados/fakes continuam
+        # herdando o callback diretamente.
+        mcp_pending_probe = getattr(chat_agent_client, "mcp_pending_probe", None)
+        if callable(mcp_pending_probe):
+            inherited_pause_idle_if = getattr(chat_agent_client, "_pause_idle_if", None)
+            if not callable(inherited_pause_idle_if):
+                inherited_pause_idle_if = None
+        else:
+            mcp_pending_probe = None
+            inherited_pause_idle_if = get_pause_idle_if(chat_agent_client)
         background_agent_client = AgentClient(
             renderer,
             idle_timeout=background_timeout,
@@ -667,7 +679,8 @@ class TaskExecutorPool:
             # supervisor, seus subprocessos escapam do shutdown global. Cada
             # AgentClient usa um scope próprio para cancelamento isolado.
             process_supervisor=getattr(chat_agent_client, "process_supervisor", None),
-            pause_idle_if=get_pause_idle_if(chat_agent_client),
+            pause_idle_if=inherited_pause_idle_if,
+            mcp_pending_probe=mcp_pending_probe,
             workspace=workspace,
         )
         effective_execution_mode = (

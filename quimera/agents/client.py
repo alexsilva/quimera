@@ -217,7 +217,7 @@ class AgentClient:
                  tool_executor=None, error_reporter=None,
                  muted_reporter=None, session_id=None,
                  process_supervisor=None, pause_idle_if=None, workspace=None,
-                 max_execution_seconds=None):
+                 max_execution_seconds=None, mcp_pending_probe=None):
         """Inicializa uma instância de AgentClient."""
         self.renderer = renderer
         self.error_reporter = error_reporter
@@ -227,6 +227,9 @@ class AgentClient:
         self.idle_timeout = idle_timeout
         self.max_execution_seconds = max_execution_seconds
         self._pause_idle_if = pause_idle_if
+        self._mcp_pending_probe = mcp_pending_probe
+        self._mcp_client_id = f"agent-client:{uuid.uuid4().hex}"
+        self._pause_idle_callback = self._build_pause_idle_callback()
         self.visibility = Visibility(visibility)
         self.workspace = workspace
         self.runtime_secrets = RuntimeSecrets(workspace)
@@ -662,9 +665,39 @@ class AgentClient:
         return self._agent_running
 
     @property
+    def mcp_client_id(self) -> str:
+        """Identificador desta execução no servidor MCP da sessão."""
+        return self._mcp_client_id
+
+    @property
+    def mcp_pending_probe(self):
+        """Probe opcional que consulta chamadas MCP pendentes por client."""
+        return self._mcp_pending_probe
+
+    def _build_pause_idle_callback(self):
+        """Constrói o callback estável de suspensão do idle timeout.
+
+        Consulta, em ordem: o probe escopado por ``mcp_client_id`` (MCP desta
+        execução) e o callback injetado explicitamente. O objeto é criado uma
+        única vez para preservar a identidade observada em ``pause_idle_if``.
+        """
+        injected = self._pause_idle_if
+        probe = self._mcp_pending_probe
+        client_id = self._mcp_client_id
+
+        def _pause_idle_if() -> bool:
+            if callable(probe) and probe(client_id):
+                return True
+            if callable(injected):
+                return bool(injected())
+            return False
+
+        return _pause_idle_if
+
+    @property
     def pause_idle_if(self):
         """Callback que suspende idle timeout durante operações externas."""
-        return self._pause_idle_if
+        return self._pause_idle_callback
 
     def set_visibility(self, visibility) -> None:
         """Atualiza o nível de visibilidade em runtime, incluindo o spy presenter."""
@@ -730,6 +763,7 @@ class AgentClient:
             process_supervisor=self.process_supervisor,
             pause_idle_if=self._pause_idle_if,
             workspace=self.workspace,
+            mcp_pending_probe=self._mcp_pending_probe,
         )
         forked.execution_mode = self.execution_mode
         forked.tool_event_callback = self.tool_event_callback
@@ -906,10 +940,20 @@ class AgentClient:
 
     @classmethod
     def _append_capped_stdout(cls, result_holder: dict, chunk: str) -> None:
-        """Mantém apenas a cauda recente de stdout para evitar retenção ilimitada."""
-        chunks = result_holder["stdout_chunks"]
+        """Mantém apenas a cauda recente de stdout para evitar retenção ilimitada.
+
+        Tolera holders legados sem ``stdout_activity`` (ou outras chaves):
+        nesse caso a atividade monotônica parte do total já acumulado.
+        """
+        chunks = result_holder.setdefault("stdout_chunks", deque())
+        previous_total = int(result_holder.get("stdout_total", 0) or 0)
+        activity = result_holder.get("stdout_activity")
+        if activity is None:
+            activity = previous_total
         chunks.append(chunk)
-        result_holder["stdout_total"] += len(chunk)
+        result_holder["stdout_total"] = previous_total + len(chunk)
+        result_holder["stdout_activity"] = int(activity) + len(chunk)  # monotônico: nunca decresce
+        result_holder.setdefault("stdout_truncated", False)
 
         while chunks and result_holder["stdout_total"] > cls._MAX_STDOUT_CHARS:
             removed = chunks.popleft()
@@ -1096,6 +1140,7 @@ class AgentClient:
         result_holder = {
             "stdout_chunks": deque(),
             "stdout_total": 0,
+            "stdout_activity": 0,
             "stdout_truncated": False,
             "stderr": deque(maxlen=MAX_STDERR_LINES * 2),
             "error": None,
@@ -1112,7 +1157,7 @@ class AgentClient:
             proc, stdout_thread, stderr_thread, result_holder,
             self._cancel_event, self.idle_timeout,
             max_wall_clock=self._effective_max_execution_seconds(),
-            pause_idle_if=self._pause_idle_if,
+            pause_idle_if=self.pause_idle_if,
             watch_stderr_rate_limit=not _reports_rate_limit_in_stream(agent),
         )
 
@@ -1974,6 +2019,9 @@ class AgentClient:
                 "PYTHONPATH", os.environ.get("PYTHONPATH")
             )
             extra_env["PYTHONPATH"] = mcp_proxy_pythonpath(inherited_pythonpath)
+            # Identifica este AgentClient no servidor MCP para escopar o
+            # pause_idle_if às chamadas pendentes da própria execução.
+            extra_env["QUIMERA_MCP_CLIENT_ID"] = str(self._mcp_client_id)
         if agent and has_mcp_context:
             extra_env["QUIMERA_MCP_AGENT_NAME"] = str(agent)
             if from_agent:

@@ -418,6 +418,21 @@ class CoreFacadeMixin:
         server = self.__dict__.get("internal_mcp_server")
         return bool(server and server.has_pending_calls)
 
+    def _has_mcp_pending_for(self, client_id: str | None) -> bool:
+        """Retorna True se este ``client_id`` tem tool calls MCP em execução.
+
+        Escopa o ``pause_idle_if`` ao AgentClient dono da chamada: uma tool
+        pendente de outro agente não mascara o idle timeout deste.
+        """
+        server = self.__dict__.get("internal_mcp_server")
+        if not server or not client_id:
+            return False
+        checker = getattr(server, "has_pending_calls_for", None)
+        if callable(checker):
+            return bool(checker(client_id))
+        # Compatibilidade com servidores legados sem rastreio por cliente.
+        return bool(getattr(server, "has_pending_calls", False))
+
     def record_success(self, agent):
         """Reseta o contador de falhas de um agente após resposta bem-sucedida."""
         tracker = self.__dict__.get("failure_tracker")

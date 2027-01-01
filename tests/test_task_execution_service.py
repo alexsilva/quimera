@@ -328,6 +328,42 @@ def test_background_dispatch_client_inherits_supervision_from_chat_client(tmp_pa
     assert captured["pause_idle_if"] is pause_if
 
 
+def test_background_dispatch_inherits_scoped_mcp_probe_with_own_client_id(tmp_path):
+    """Probe MCP herdado continua escopado ao client_id do background client."""
+    from quimera.agents.client import AgentClient
+
+    pending: set[str] = set()
+
+    def probe(client_id):
+        return client_id in pending
+
+    app = type("App", (), {})()
+    app.renderer = object()
+    app.agent_client = AgentClient(object(), idle_timeout=45, mcp_pending_probe=probe)
+    app.workspace = type(
+        "WorkspaceStub",
+        (),
+        {"cwd": tmp_path, "tasks_db": tmp_path / "tasks.db"},
+    )()
+    app.visibility = "summary"
+    app.auto_approve_mutations = False
+    services = build_task_services(app)
+
+    dispatch = services._get_background_dispatch_services()
+
+    assert dispatch is not None
+    background = dispatch._get_agent_client()
+    assert background is not app.agent_client
+    assert background.mcp_pending_probe is probe
+    assert background.mcp_client_id != app.agent_client.mcp_client_id
+
+    pending.add(app.agent_client.mcp_client_id)
+    assert background.pause_idle_if() is False
+
+    pending.add(background.mcp_client_id)
+    assert background.pause_idle_if() is True
+
+
 def test_cancel_background_work_cancels_live_background_clients(tmp_path, monkeypatch):
     """cancel_background_work() propaga o cancel a todos os clients isolados vivos."""
     app = type("App", (), {})()

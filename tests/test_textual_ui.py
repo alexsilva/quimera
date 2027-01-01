@@ -5761,6 +5761,54 @@ def test_config_screen_accepts_decimal_hours_with_comma(tmp_path):
     assert config.max_agent_execution_seconds == 5400
     assert live_client.max_execution_seconds == 5400
 
+def test_config_screen_rejects_over_ceiling_and_does_not_save(tmp_path):
+    """Acima do teto mostra erro com teto e não salva."""
+    from quimera.config import ConfigManager, MAX_AGENT_EXECUTION_HOURS
+
+    config = ConfigManager(tmp_path / "config.json")
+    config.set_max_agent_execution_hours(2)
+    quimera_app = SimpleNamespace(
+        config=config,
+        threads=1,
+        agent_client=None,
+        idle_timeout_seconds=1,
+        prompt_builder=None,
+        renderer=None,
+        get_sandbox_enabled=lambda: False,
+    )
+    parent_app = Mock()
+    parent_app.query_one.return_value = Mock()
+    screen = ConfigScreen(quimera_app, parent_app)
+    values = {
+        "#cfg_user_name": "Alex",
+        "#cfg_history_window": "12",
+        "#cfg_auto_summarize": "30",
+        "#cfg_idle_timeout": "180",
+        "#cfg_max_agent_execution": "999",
+        "#cfg_workspace_policy": "developer",
+        "#cfg_sandbox": "off",
+        "#cfg_visibility": "full",
+        "#cfg_threads": "1",
+        "#cfg_theme": config.theme,
+        "#cfg_density": config.density,
+    }
+
+    with patch.object(
+        screen,
+        "query_one",
+        side_effect=lambda selector, _widget_type=None: SimpleNamespace(value=values[selector]),
+    ), patch.object(screen, "dismiss") as dismiss:
+        screen.action_save()
+
+    dismiss.assert_not_called()
+    # não salvou o valor inválido
+    assert ConfigManager(tmp_path / "config.json").max_agent_execution_hours == 2
+    parent_app.notify.assert_called_once()
+    msg = parent_app.notify.call_args.args[0]
+    assert str(MAX_AGENT_EXECUTION_HOURS) in msg
+    assert "máximo" in msg.lower()
+
+
 
 def test_config_screen_keeps_close_and_actions_outside_scrollable_fields(tmp_path):
     """Cabeçalho e rodapé ficam fixos enquanto só os campos usam rolagem."""

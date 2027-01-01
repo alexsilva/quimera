@@ -30,6 +30,22 @@ def test_public_agent_client_capabilities_are_consistent() -> None:
     assert get_pause_idle_if(client) is client.pause_idle_if
 
 
+def test_pause_idle_if_property_is_stable_and_honors_injected_callback() -> None:
+    client = AgentClient(MagicMock(), pause_idle_if=lambda: True)
+
+    assert client.pause_idle_if is client.pause_idle_if
+    assert get_pause_idle_if(client) is client.pause_idle_if
+    assert get_pause_idle_if(client)() is True
+
+
+def test_pause_idle_if_is_false_without_any_source() -> None:
+    client = AgentClient(MagicMock())
+
+    assert client.pause_idle_if is client.pause_idle_if
+    assert get_pause_idle_if(client) is client.pause_idle_if
+    assert get_pause_idle_if(client)() is False
+
+
 def test_capabilities_preserve_legacy_clients() -> None:
     event = threading.Event()
     legacy = SimpleNamespace(

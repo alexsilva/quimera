@@ -920,6 +920,83 @@ class TestPendingCallsProperty:
             server._pending_calls.append({"msg_id": 1})
         assert server.has_pending_calls is True
 
+    def test_has_pending_calls_for_scopes_by_client_id(self):
+        """Pendências de um client não aparecem para outro client."""
+        server = _make_server()
+        assert server.has_pending_calls_for("agent-client:a") is False
+        assert server.has_pending_calls_for(None) is False
+        with server._pending_lock:
+            server._pending_calls.append({"msg_id": 2, "client_id": "agent-client:a"})
+        assert server.has_pending_calls_for("agent-client:a") is True
+        assert server.has_pending_calls_for("agent-client:b") is False
+        assert server.has_pending_calls_for("") is False
+
+    def test_tools_call_registers_client_id_from_connection_state(self):
+        """call_info carrega o client_id da conexão para escopar pause_idle_if."""
+        executor = _make_executor(tool_names=["read_file"])
+        started = threading.Event()
+        release = threading.Event()
+
+        def execute(call, progress_callback=None):
+            started.set()
+            release.wait(timeout=5)
+            return ToolResult(ok=True, tool_name=call.name, content="ok")
+
+        executor.execute.side_effect = execute
+        server = MCPServer(executor)
+        out = io.StringIO()
+        out._mcp_state = {"mcp_client_id": "agent-client:one"}
+        out._mcp_cancel_pending_on_eof = lambda: False
+        try:
+            server._handle_tools_call(
+                55,
+                {"name": "read_file", "arguments": {"path": "x"}},
+                out,
+            )
+            assert started.wait(timeout=2)
+            assert server.has_pending_calls_for("agent-client:one") is True
+            assert server.has_pending_calls_for("agent-client:two") is False
+        finally:
+            release.set()
+            server.shutdown()
+
+    def test_pending_calls_isolated_between_two_clients(self):
+        """Duas conexões pendentes não vazam pendência para outro client_id."""
+        executor = _make_executor(tool_names=["read_file"])
+        started = [threading.Event(), threading.Event()]
+        release = threading.Event()
+        calls = {"n": 0}
+        lock = threading.Lock()
+
+        def execute(call, progress_callback=None):
+            with lock:
+                idx = calls["n"]
+                calls["n"] += 1
+            started[idx].set()
+            release.wait(timeout=5)
+            return ToolResult(ok=True, tool_name=call.name, content="ok")
+
+        executor.execute.side_effect = execute
+        server = MCPServer(executor)
+        outs = [io.StringIO(), io.StringIO()]
+        for out, client_id in zip(outs, ("agent-client:a", "agent-client:b")):
+            out._mcp_state = {"mcp_client_id": client_id}
+            out._mcp_cancel_pending_on_eof = lambda: False
+        try:
+            for i, out in enumerate(outs):
+                server._handle_tools_call(
+                    60 + i,
+                    {"name": "read_file", "arguments": {"path": "x"}},
+                    out,
+                )
+            for event in started:
+                assert event.wait(timeout=2)
+            assert server.has_pending_calls_for("agent-client:a") is True
+            assert server.has_pending_calls_for("agent-client:b") is True
+        finally:
+            release.set()
+            server.shutdown()
+
     def test_serve_socket_multiplos_clientes(self, tmp_path):
         """Verifica que Test serve socket multiplos clientes."""
         sock_path = str(tmp_path / "mcp_multi.sock")
@@ -1314,6 +1391,7 @@ class TestSocketAuth:
         server.start_background(sock_path)
         _wait_for_socket(sock_path)
         monkeypatch.setenv("QUIMERA_MCP_RUN_ID", "agentrun:trusted")
+        monkeypatch.setenv("QUIMERA_MCP_CLIENT_ID", "agent-client:trusted")
 
         request_line = json.dumps({
             "jsonrpc": "2.0",
@@ -1336,6 +1414,7 @@ class TestSocketAuth:
         ]
         assert response["result"] == {}
         assert captured_state["trusted_run_id"] == "agentrun:trusted"
+        assert captured_state["mcp_client_id"] == "agent-client:trusted"
 
     def test_conexao_com_tool_desabilitada_remove_tool_do_tools_list(self, tmp_path):
         """Conexão MCP com tool desabilitada não deve anunciar essa tool."""

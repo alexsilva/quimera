@@ -615,6 +615,7 @@ def test_agent_client_fork_for_concurrent_run_isolates_process_state(renderer):
     assert forked._agent_running is False
     assert forked._running_agent is None
     assert forked._can_abandon_cancelled_api_run is True
+    assert forked.mcp_client_id != client.mcp_client_id
 
 
 def test_agent_client_run_sequential_does_not_log_reentrancy(renderer):
@@ -3089,6 +3090,7 @@ def test_agent_client_call_dynamic_opencode_base_passes_env_for_cli_to_run(rende
         assert called_kwargs["extra_env"]["BASE_ENV"] == "1"
         assert called_kwargs["extra_env"]["PYTHONPATH"] == mcp_proxy_pythonpath()
         assert called_kwargs["extra_env"]["QUIMERA_MCP_RUN_ID"] == "agentrun:cli-test"
+        assert called_kwargs["extra_env"]["QUIMERA_MCP_CLIENT_ID"] == client.mcp_client_id
 
         config_raw = called_kwargs["extra_env"].get("OPENCODE_CONFIG_CONTENT")
         assert config_raw is not None
@@ -5023,14 +5025,15 @@ def test_process_runner_pause_idle_if_suppresses_idle_timeout():
         pause_idle_if=lambda: True,
     )
 
-    with patch("time.sleep"):
-        with patch("time.monotonic") as mock_monotonic:
-            mock_monotonic.side_effect = [
-                100.0,  # start_time
-                101.0,  # 1a iteração
-                102.0,  # 2a iteração
-            ]
-            result = runner.watch()
+    clock = {"t": 100.0}
+
+    def _fake_monotonic():
+        t = clock["t"]
+        clock["t"] += 1.0
+        return t
+
+    with patch("time.sleep"), patch("time.monotonic", side_effect=_fake_monotonic):
+        result = runner.watch()
 
     assert result == ProcessRunner.COMPLETED
 
@@ -5063,6 +5066,224 @@ def test_process_runner_uses_configured_total_execution_timeout():
 
     assert result == ProcessRunner.WALL_TIMEOUT
     terminate.assert_called_once_with(proc)
+
+
+def test_append_capped_stdout_keeps_activity_monotonic_on_eviction():
+    """stdout_activity cresce mesmo quando o buffer limitado faz eviction."""
+    from collections import deque
+
+    holder = {
+        "stdout_chunks": deque(),
+        "stdout_total": 0,
+        "stdout_activity": 0,
+        "stdout_truncated": False,
+    }
+    cap = AgentClient._MAX_STDOUT_CHARS
+    chunk = "x" * (cap // 2)
+
+    AgentClient._append_capped_stdout(holder, chunk)
+    AgentClient._append_capped_stdout(holder, chunk)
+    AgentClient._append_capped_stdout(holder, chunk)  # força eviction do primeiro chunk
+
+    assert holder["stdout_activity"] == len(chunk) * 3
+    assert holder["stdout_total"] <= cap
+    assert holder["stdout_total"] == sum(len(c) for c in holder["stdout_chunks"])
+    assert holder["stdout_truncated"] is True
+
+
+def test_append_capped_stdout_tolerates_legacy_holder_without_activity():
+    """Holder legado sem stdout_activity não deve causar KeyError."""
+    from collections import deque
+
+    holder = {
+        "stdout_chunks": deque(),
+        "stdout_total": 5,
+        "stdout_truncated": False,
+    }
+    AgentClient._append_capped_stdout(holder, "abc")
+    assert holder["stdout_activity"] == 8
+    assert holder["stdout_total"] == 8
+
+
+def test_process_runner_initializes_counters_from_prepopulated_holder():
+    """ProcessRunner parte do estado do holder sem zerar/injetar stdout_activity."""
+    holder = {"stderr": [], "stdout_total": 7, "stdout_activity": 42}
+    runner = ProcessRunner(
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+        holder,
+        threading.Event(),
+        idle_timeout=0.1,
+    )
+
+    assert runner._last_stdout_total == 7
+    assert runner._last_stdout_activity == 42
+    assert holder["stdout_activity"] == 42
+
+    legacy_holder = {"stderr": [], "stdout_total": 7}
+    legacy_runner = ProcessRunner(
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+        legacy_holder,
+        threading.Event(),
+        idle_timeout=0.1,
+    )
+    assert legacy_runner._last_stdout_total == 7
+    assert "stdout_activity" not in legacy_holder
+
+
+def test_process_runner_watch_uses_stdout_activity_when_buffer_total_stalls():
+    """Agente emitindo >128KB contínuos não pode morrer por idle falso.
+
+    O buffer saturado mantém stdout_total constante, mas stdout_activity
+    continua crescendo. A lógica antiga (só stdout_total) daria TIMEOUT.
+    """
+    proc = MagicMock()
+    stdout_thread = MagicMock()
+    stderr_thread = MagicMock()
+    stdout_thread.is_alive.side_effect = [True] * 10 + [False]
+    stderr_thread.is_alive.return_value = False
+
+    from collections import deque
+
+    cap = AgentClient._MAX_STDOUT_CHARS
+    holder = {
+        "stderr": [],
+        "stdout_chunks": deque(),
+        "stdout_total": 0,
+        "stdout_activity": 0,
+        "stdout_truncated": False,
+    }
+    runner = ProcessRunner(
+        proc,
+        stdout_thread,
+        stderr_thread,
+        holder,
+        threading.Event(),
+        idle_timeout=0.1,
+    )
+    clock = {"t": 100.0}
+    runner._last_stdout_time = 100.02
+
+    def _fake_monotonic():
+        t = clock["t"]
+        clock["t"] += 0.02
+        return t
+
+    def _fake_sleep(_seconds):
+        AgentClient._append_capped_stdout(holder, "x" * (cap // 2))
+
+    with (
+        patch("time.sleep", side_effect=_fake_sleep),
+        patch("time.monotonic", side_effect=_fake_monotonic),
+        patch("quimera.agents.process_runner.terminate_process_group") as terminate,
+    ):
+        result = runner.watch()
+
+    assert result == ProcessRunner.COMPLETED
+    terminate.assert_not_called()
+    assert holder["stdout_total"] == cap
+    assert holder["stdout_activity"] > cap
+    assert holder["stdout_truncated"] is True
+
+
+def test_process_runner_watch_times_out_on_real_silence():
+    """Silêncio real (sem stdout_activity e sem stdout_total) deve dar TIMEOUT."""
+    proc = MagicMock()
+    stdout_thread = MagicMock()
+    stderr_thread = MagicMock()
+    stdout_thread.is_alive.return_value = True
+    stderr_thread.is_alive.return_value = False
+    holder = {"stderr": [], "stdout_total": 0, "stdout_activity": 0}
+    runner = ProcessRunner(
+        proc,
+        stdout_thread,
+        stderr_thread,
+        holder,
+        threading.Event(),
+        idle_timeout=0.1,
+    )
+    clock = {"t": 100.0}
+    # Alinha o relógio de idle ao relógio falso usado por watch().
+    runner._last_stdout_time = 100.0
+
+    def _fake_monotonic():
+        t = clock["t"]
+        clock["t"] += 0.05
+        return t
+
+    with (
+        patch("time.sleep"),
+        patch("time.monotonic", side_effect=_fake_monotonic),
+        patch("quimera.agents.process_runner.terminate_process_group") as terminate,
+    ):
+        result = runner.watch()
+
+    assert result == ProcessRunner.TIMEOUT
+    terminate.assert_called_once_with(proc)
+
+
+def test_process_runner_watch_legacy_stdout_total_resets_idle():
+    """Fallback legado: holder sem stdout_activity usa stdout_total para resetar idle."""
+    proc = MagicMock()
+    stdout_thread = MagicMock()
+    stderr_thread = MagicMock()
+    stdout_thread.is_alive.side_effect = [True] * 10 + [False]
+    stderr_thread.is_alive.return_value = False
+    # Holder legado: sem chave stdout_activity.
+    holder = {"stderr": [], "stdout_total": 10}
+    runner = ProcessRunner(
+        proc,
+        stdout_thread,
+        stderr_thread,
+        holder,
+        threading.Event(),
+        idle_timeout=0.1,
+    )
+    # O runner não deve injetar a chave; o fallback precisa continuar ativo.
+    assert "stdout_activity" not in holder
+
+    clock = {"t": 100.0}
+
+    def _fake_monotonic():
+        t = clock["t"]
+        clock["t"] += 0.02
+        return t
+
+    def _fake_sleep(_seconds):
+        # Simula saída crescente no modo legado (sem eviction).
+        holder["stdout_total"] += 10
+
+    with (
+        patch("time.sleep", side_effect=_fake_sleep),
+        patch("time.monotonic", side_effect=_fake_monotonic),
+        patch("quimera.agents.process_runner.terminate_process_group") as terminate,
+    ):
+        result = runner.watch()
+
+    assert result == ProcessRunner.COMPLETED
+    terminate.assert_not_called()
+    assert holder["stdout_total"] > 10
+    assert "stdout_activity" not in holder
+
+
+def test_agent_client_pause_idle_if_scopes_mcp_pending_by_client(renderer):
+    """MCP pendente de outro client não pode mascarar o idle deste client."""
+    pending_clients: set[str] = set()
+    client_a = AgentClient(renderer, mcp_pending_probe=lambda cid: cid in pending_clients)
+    client_b = AgentClient(renderer, mcp_pending_probe=lambda cid: cid in pending_clients)
+    assert client_a.mcp_client_id != client_b.mcp_client_id
+
+    pending_clients.add(client_a.mcp_client_id)
+    assert client_a.pause_idle_if() is True
+    assert client_b.pause_idle_if() is False
+
+    pending_clients.clear()
+    pending_clients.add(client_b.mcp_client_id)
+    assert client_a.pause_idle_if() is False
+    assert client_b.pause_idle_if() is True
 
 
 def test_fork_call_does_not_clear_shared_cancel_event(renderer, monkeypatch):

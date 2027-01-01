@@ -20,6 +20,7 @@ class AppOptions:
     agents: list | None = None
     threads: int = 1
     idle_timeout_seconds: int | None = None
+    max_execution_hours: float | None = None
     visibility: Visibility = Visibility.SUMMARY
     theme: str | None = None
     auto_approve_mutations: bool = False

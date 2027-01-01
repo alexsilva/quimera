@@ -44,7 +44,12 @@ from .runtime.mcp.settings import (
     MCPHttpSettingsStore,
     validate_http_settings,
 )
-from .config import ConfigManager
+from .config import (
+    ConfigManager,
+    DEFAULT_IDLE_TIMEOUT_SECONDS,
+    DEFAULT_MAX_AGENT_EXECUTION_HOURS,
+    parse_max_agent_execution_hours,
+)
 from .storage import HEADLESS_SESSION
 from .workspace import Workspace
 from .prompt_templates import PromptText
@@ -234,6 +239,14 @@ def _parse_extra_body_arg(raw: str | None) -> dict | None:
         raise SystemExit(f"--extra-body: JSON inválido: {exc}") from exc
 
 
+def _parse_max_execution_hours_arg(raw: str) -> int | float:
+    """argparse type para --max-execution-hours/--set-max-execution-hours."""
+    try:
+        return parse_max_agent_execution_hours(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def _build_connection_from_args(profile, args):
     """Monta conexão a partir das flags; se estiver incompleta, cai no modo interativo."""
     profile_name = getattr(args, "profile", None)
@@ -314,8 +327,16 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--threads", type=int, default=None,
                         help="Máximo de agentes processados em paralelo por rodada. "
                              "Padrão: valor salvo na config (1).")
-    parser.add_argument("--idle-timeout", dest="idle_timeout", type=int, default=None,
-                        help="Idle timeout em segundos (sem stdout do agente). Padrão: valor salvo via --set-idle-timeout ou 180s.")
+    parser.add_argument(
+        "--idle-timeout",
+        dest="idle_timeout",
+        type=int,
+        default=None,
+        help=(
+            "Idle timeout em segundos (sem stdout do agente). "
+            f"Padrão: valor salvo via --set-idle-timeout ou {DEFAULT_IDLE_TIMEOUT_SECONDS}."
+        ),
+    )
     parser.add_argument(
         "--set-idle-timeout",
         dest="set_idle_timeout",
@@ -323,6 +344,28 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="SEGUNDOS",
         default=None,
         help="Persiste o idle timeout padrão (em segundos) na config e encerra.",
+    )
+    parser.add_argument(
+        "--max-execution-hours",
+        dest="max_execution_hours",
+        type=_parse_max_execution_hours_arg,
+        default=None,
+        metavar="HORAS",
+        help=(
+            "Tempo máximo de execução do agente nesta sessão, em horas (aceita vírgula ou ponto). "
+            f"Padrão: valor salvo via --set-max-execution-hours ou {DEFAULT_MAX_AGENT_EXECUTION_HOURS}."
+        ),
+    )
+    parser.add_argument(
+        "--set-max-execution-hours",
+        dest="set_max_execution_hours",
+        type=_parse_max_execution_hours_arg,
+        default=None,
+        metavar="HORAS",
+        help=(
+            "Persiste o tempo máximo de execução do agente em horas (aceita vírgula ou ponto) "
+            "na config e encerra."
+        ),
     )
     parser.add_argument("--test", action="store_true",
                         help="Ativa modo de teste: somente profiles fake entram na rodada")
@@ -587,6 +630,7 @@ _SETTING_COMMAND_FLAGS = (
     ("set_theme", "--set-theme"),
     ("set_history_window", "--set-history-window"),
     ("set_idle_timeout", "--set-idle-timeout"),
+    ("set_max_execution_hours", "--set-max-execution-hours"),
     ("connect", "--connect"),
     ("list_connections", "--list-connections"),
 )
@@ -738,7 +782,8 @@ def _apply_setting_command(
 ) -> bool:
     """Executa ``--name``, ``--whoami`` e os ``--set-*`` persistentes.
 
-    Retorna True quando um deles foi executado (a sessão não sobe).
+    Retorna True quando um deles foi executado: persiste, imprime a
+    confirmação e encerra, sem iniciar a sessão (nem modo headless).
     """
     if args.name is not None:
         config.set_user_name(" ".join(args.name).strip())
@@ -767,6 +812,16 @@ def _apply_setting_command(
             parser.error("--set-idle-timeout deve ser maior que zero")
         config.set_idle_timeout_seconds(args.set_idle_timeout)
         print(f"Idle timeout padrão definido: {args.set_idle_timeout}s")
+        return True
+
+    if args.set_max_execution_hours is not None:
+        # Validação já foi feita pelo argparse type, mas mantemos defesa.
+        try:
+            hours = parse_max_agent_execution_hours(args.set_max_execution_hours)
+        except ValueError as exc:
+            parser.error(str(exc))
+        config.set_max_agent_execution_hours(hours)
+        print(f"Tempo máximo de execução definido: {hours:g}h")
         return True
     return False
 
@@ -913,6 +968,7 @@ def _run_headless(
                 agents=agents,
                 threads=args.threads if args.threads is not None else config.threads,
                 idle_timeout_seconds=args.idle_timeout,
+                max_execution_hours=args.max_execution_hours,
                 workspace=workspace,
                 visibility=visibility,
                 theme=args.theme,
@@ -984,6 +1040,7 @@ def _run_session(
                          agents=agents,
                          threads=args.threads if args.threads is not None else config.threads,
                          idle_timeout_seconds=args.idle_timeout,
+                         max_execution_hours=args.max_execution_hours,
                          workspace=workspace,
                          visibility=visibility,
                          theme=args.theme,

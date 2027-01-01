@@ -1,7 +1,6 @@
 """Janela popup de configuração do Quimera."""
 from __future__ import annotations
 
-import math
 
 from typing import TYPE_CHECKING, ClassVar
 from textual.app import ComposeResult
@@ -10,7 +9,11 @@ from textual.containers import Container, Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Select
 from quimera.domain.prompt_formatter import PromptFormatter
-from quimera.config import ConfigManager
+from quimera.config import (
+    ConfigManager,
+    MAX_AGENT_EXECUTION_HOURS,
+    parse_max_agent_execution_hours,
+)
 from quimera.themes import DENSITY_OPTIONS, names as theme_names
 from quimera.ui.textual.widgets import _CompletionInput
 
@@ -226,21 +229,16 @@ class ConfigScreen(ModalScreen[None]):
             return
 
         try:
-            max_agent_execution_hours = float(
+            max_agent_execution_hours = parse_max_agent_execution_hours(
                 self.query_one("#cfg_max_agent_execution", Input).value
-                .strip()
-                .replace(",", ".")
             )
-            if not math.isfinite(max_agent_execution_hours) or max_agent_execution_hours <= 0:
-                raise ValueError
-            max_agent_execution = int(round(max_agent_execution_hours * 3600))
-            if max_agent_execution <= 0:
-                raise ValueError
-        except ValueError:
-            self.parent_app.notify(
-                "Tempo máximo do agente deve ser um número positivo de horas.",
-                severity="error",
+            max_agent_execution = int(round(float(max_agent_execution_hours) * 3600))
+        except ValueError as exc:
+            msg = str(exc) or (
+                "Tempo máximo do agente deve ser um número positivo de horas "
+                f"(até {MAX_AGENT_EXECUTION_HOURS}h)."
             )
+            self.parent_app.notify(msg, severity="error")
             return
 
         try:

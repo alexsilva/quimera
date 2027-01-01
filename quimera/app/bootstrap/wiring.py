@@ -56,6 +56,7 @@ from ...bugs import (
     RenderBugDetector,
 )
 from ...config import ConfigManager
+from ...config import parse_max_agent_execution_hours
 from ...domain.task_states import Visibility
 from ...debate import DebateRepository, DebateService
 from ...workflows.commands import WorkflowCommandHandler
@@ -503,7 +504,12 @@ class AppAssembler:
             if opts.idle_timeout_seconds is not None
             else plat.config.idle_timeout_seconds
         )
-        max_execution_seconds = plat.config.max_agent_execution_seconds
+        # Max execution seconds: use CLI override if provided, otherwise config value
+        if opts.max_execution_hours is not None:
+            hours = parse_max_agent_execution_hours(opts.max_execution_hours)
+            max_execution_seconds = int(round(float(hours) * 3600))
+        else:
+            max_execution_seconds = plat.config.max_agent_execution_seconds
         process_supervisor = ProcessSupervisor()
         agent_client = AgentClient(
             ui.renderer,
@@ -515,7 +521,7 @@ class AppAssembler:
             muted_reporter=sess.system_layer.show_muted_message,
             session_id=plat.session_id,
             process_supervisor=process_supervisor,
-            pause_idle_if=app._has_mcp_pending,
+            mcp_pending_probe=app._has_mcp_pending_for,
             workspace=plat.workspace,
         )
         task_executor_factory = create_executor

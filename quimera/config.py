@@ -11,6 +11,7 @@ DEFAULT_HISTORY_WINDOW = 12
 DEFAULT_AUTO_SUMMARIZE_THRESHOLD = 30
 DEFAULT_IDLE_TIMEOUT_SECONDS = 360
 DEFAULT_MAX_AGENT_EXECUTION_HOURS = 1
+MAX_AGENT_EXECUTION_HOURS = 168  # 7 dias = teto máximo aceitável
 DEFAULT_MAX_AGENT_EXECUTION_SECONDS = 3600
 DEFAULT_MAX_CONVERSATION_ENTRY_CHARS = 8000
 DEFAULT_MAX_PROMPT_CHARS = 128000
@@ -20,6 +21,61 @@ DEFAULT_VISIBILITY = "summary"
 VISIBILITY_OPTIONS = {"quiet", "summary", "full"}
 DEFAULT_THREADS = 1
 _MCP_HTTP_UNSET = object()
+
+
+def parse_max_agent_execution_hours(value: object) -> int | float:
+    """Converte horas (aceita vírgula/ponto) e valida limites.
+
+    Aceita int/float/str numérica. Rejeita bool, None, vazio, <=0, não finito,
+    overflow, valores acima de MAX_AGENT_EXECUTION_HOURS e valores que
+    resultariam em menos de 1 segundo de execução.
+    """
+    if isinstance(value, bool) or value is None:
+        raise ValueError("tempo máximo do agente deve ser um número positivo de horas")
+    if isinstance(value, str):
+        raw = value.strip().replace(",", ".")
+        if not raw:
+            raise ValueError("tempo máximo do agente deve ser um número positivo de horas")
+        try:
+            hours = float(raw)
+        except (ValueError, OverflowError) as exc:
+            raise ValueError("tempo máximo do agente deve ser um número positivo de horas") from exc
+    elif isinstance(value, (int, float)):
+        try:
+            hours = float(value)
+        except (ValueError, OverflowError) as exc:
+            raise ValueError("tempo máximo do agente deve ser um número positivo de horas") from exc
+    else:
+        raise ValueError("tempo máximo do agente deve ser um número positivo de horas")
+    if not math.isfinite(hours) or hours <= 0:
+        raise ValueError("tempo máximo do agente deve ser um número positivo de horas")
+    if hours > MAX_AGENT_EXECUTION_HOURS:
+        raise ValueError(
+            f"tempo máximo do agente deve ser no máximo {MAX_AGENT_EXECUTION_HOURS} horas"
+        )
+    try:
+        seconds = int(round(hours * 3600))
+    except (OverflowError, ValueError) as exc:
+        raise ValueError("tempo máximo do agente deve ser um número positivo de horas") from exc
+    if seconds < 1:
+        raise ValueError("tempo máximo do agente deve corresponder a pelo menos 1 segundo")
+    return int(hours) if hours.is_integer() else hours
+
+
+def normalize_max_agent_execution_hours(value: object) -> int | float | None:
+    """Versão tolerante: retorna None para valores inválidos.
+
+    Aceita apenas tipos numéricos (int/float, não-bool) — valores vindos de
+    config/API. Strings devem ser parseadas explicitamente via
+    parse_max_agent_execution_hours (CLI/UI).
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        # config deve ser estrita: só tipos numéricos.
+        return None
+    try:
+        return parse_max_agent_execution_hours(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 class ConfigManager:
@@ -86,46 +142,76 @@ class ConfigManager:
 
     @staticmethod
     def _normalize_positive_hours(value) -> int | float | None:
-        """Aceita horas positivas (inteiro ou decimal) e normaliza inteiros."""
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return None
-        if not math.isfinite(value) or value <= 0:
-            return None
-        if float(value).is_integer():
-            return int(value)
-        return float(value)
+        """Compat: normaliza horas positivas via parser compartilhado."""
+        return normalize_max_agent_execution_hours(value)
 
     @property
     def max_agent_execution_hours(self) -> int | float:
         """Tempo máximo de execução do agente exposto na config em horas."""
         data = self._load()
-        hours = self._normalize_positive_hours(data.get("max_agent_execution_hours"))
+        hours = normalize_max_agent_execution_hours(data.get("max_agent_execution_hours"))
         if hours is not None:
             return hours
         legacy = data.get("max_agent_execution_seconds")
         if type(legacy) is int and legacy > 0:
-            normalized = self._normalize_positive_hours(legacy / 3600)
-            if normalized is not None:
-                return normalized
+            try:
+                legacy_hours = legacy / 3600
+            except OverflowError:
+                legacy_hours = None
+            if legacy_hours is not None:
+                normalized = normalize_max_agent_execution_hours(legacy_hours)
+                if normalized is not None:
+                    return normalized
         return DEFAULT_MAX_AGENT_EXECUTION_HOURS
 
     def set_max_agent_execution_hours(self, value: int | float | None) -> None:
-        """Persiste o tempo máximo do agente em horas; migra a chave legada."""
+        """Persiste o tempo máximo do agente em horas; migra a chave legada.
+
+        ``None`` limpa a chave (volta ao default). Valores inválidos levantam
+        ``ValueError`` em vez de apagar silenciosamente a configuração.
+        """
+        if value is None:
+            self._update(
+                max_agent_execution_hours=None,
+                max_agent_execution_seconds=None,
+            )
+            return
+        hours = parse_max_agent_execution_hours(value)
         self._update(
-            max_agent_execution_hours=self._normalize_positive_hours(value),
+            max_agent_execution_hours=hours,
             max_agent_execution_seconds=None,
         )
 
     @property
     def max_agent_execution_seconds(self) -> int:
-        """Retorna o tempo máximo total permitido para uma execução de agente."""
-        return int(round(self.max_agent_execution_hours * 3600))
+        """Retorna o tempo máximo total permitido para uma execução de agente.
+
+        O valor é sempre derivado de horas já normalizadas (teto MAX_AGENT_EXECUTION_HOURS),
+        evitando overflow/1e305.
+        """
+        hours = normalize_max_agent_execution_hours(self.max_agent_execution_hours)
+        if hours is None:
+            hours = DEFAULT_MAX_AGENT_EXECUTION_HOURS
+        return int(round(float(hours) * 3600))
 
     def set_max_agent_execution_seconds(self, value: int | None) -> None:
-        """Persiste em horas o limite informado em segundos pela API interna."""
-        hours = None
-        if type(value) is int and value > 0:
-            hours = self._normalize_positive_hours(value / 3600)
+        """Persiste em horas o limite informado em segundos pela API interna.
+
+        ``None`` limpa a chave (volta ao default). Valores inválidos levantam
+        ``ValueError`` sem apagar uma configuração válida, como em
+        ``set_max_agent_execution_hours``.
+        """
+        if value is None:
+            self.set_max_agent_execution_hours(None)
+            return
+        if type(value) is not int or value <= 0:
+            raise ValueError("tempo máximo do agente deve ser um número positivo de segundos")
+        try:
+            hours = parse_max_agent_execution_hours(value / 3600)
+        except OverflowError as exc:
+            raise ValueError(
+                "tempo máximo do agente deve ser um número positivo de segundos"
+            ) from exc
         self.set_max_agent_execution_hours(hours)
 
     @property

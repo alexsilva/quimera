@@ -154,6 +154,9 @@ def _proxy_stdio_to_socket(
             run_id = (os.environ.get("QUIMERA_MCP_RUN_ID") or "").strip()
             if run_id:
                 auth_payload["quimera_run_id"] = run_id
+            client_id = (os.environ.get("QUIMERA_MCP_CLIENT_ID") or "").strip()
+            if client_id:
+                auth_payload["quimera_client_id"] = client_id
             tool_deferral = (os.environ.get("QUIMERA_MCP_TOOL_DEFERRAL") or "").strip()
             if tool_deferral:
                 auth_payload[DEFERRAL_OVERRIDE_STATE_KEY] = tool_deferral
@@ -378,6 +381,17 @@ class MCPServer:
         """Indica se há tools/call ainda em execução neste servidor MCP."""
         with self._pending_lock:
             return bool(self._pending_calls)
+
+    def has_pending_calls_for(self, client_id: str | None) -> bool:
+        """Indica se o ``client_id`` informado tem tools/call em execução."""
+        normalized = str(client_id or "").strip()
+        if not normalized:
+            return False
+        with self._pending_lock:
+            return any(
+                str(call.get("client_id") or "").strip() == normalized
+                for call in self._pending_calls
+            )
 
     def set_allowed_tools(self, allowed_tools: Iterable[str] | None) -> None:
         """Atualiza a allowlist de ferramentas expostas por este servidor MCP."""
@@ -1001,6 +1015,7 @@ class MCPServer:
             "tool_name": tool_name,
             "arg_keys": arg_keys,
             "trusted_context": trusted_context,
+            "client_id": str(state.get("mcp_client_id") or "").strip() or None,
             "cancel_event": cancel_event,
             "batch_token": batch_token,
         }
@@ -1513,6 +1528,9 @@ class MCPServer:
                 parent_agent_name = prelude.get("quimera_parent_agent")
                 if parent_agent_name:
                     conn_state["parent_agent"] = str(parent_agent_name)
+                client_id = prelude.get("quimera_client_id")
+                if client_id:
+                    conn_state["mcp_client_id"] = str(client_id)
                 tool_deferral = prelude.get(DEFERRAL_OVERRIDE_STATE_KEY)
                 if tool_deferral:
                     conn_state[DEFERRAL_OVERRIDE_STATE_KEY] = str(tool_deferral)
