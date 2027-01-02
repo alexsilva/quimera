@@ -116,6 +116,29 @@ execução integral naquele momento. Use um diretório temporário novo para
 pode remover o conteúdo de um diretório reutilizado. A execução com diretório
 isolado também evita a limpeza de resíduos antigos de outras rodadas do ambiente.
 
+### Registro de validação atual — correções de janeiro de 2027
+
+As melhorias abaixo foram validadas no checkout atual. A coluna Origem indica o
+commit correspondente.
+
+| Área | Melhoria | Origem |
+|---|---|---|
+| **pause_idle_if estável e escopado** | Callback único por client; identidade preservada; MCP injetado por `mcp_client_id` | f2c4e40 |
+| **Isolamento MCP por cliente** | `QUIMERA_MCP_CLIENT_ID` via proxy no prelude autenticado; MCPServer registra `client_id` no call_info; wiring usa `_has_mcp_pending_for` com fallback legado | f2c4e40 |
+| **Watchdog de stdout** | ProcessRunner não injeta `stdout_activity` em holder legado; `_append_capped_stdout` tolera holders antigos; contador monotônico evita falso idle com buffer saturado | f2c4e40 |
+| **Configuração de horário máximo** | `set_max_agent_execution_hours` / `set_max_agent_execution_seconds` rejeitam inválidos/overflow com `ValueError` sem apagar config válida; CLI/UI validam teto (168h) e `--max-execution-hours` chega ao AgentClient | 02a1dac, f2c4e40 |
+| **Testes determinísticos** | Watchdog sem `side_effect` de `monotonic()`; cobertura de >128 KB contínuos sem falso idle; holder pré-populado/legado; herança no background; isolamento entre clients MCP; fallback de servidor legado; propagação do override | f2c4e40 |
+| **Atomicidade do histórico** | `save_history` grava tmp no mesmo diretório com flush/fsync e `os.replace`; snapshot recebe `schema_version` e snapshots legados são migrados na leitura | 3ec0efd |
+| **Liveness de conteúdo em API/streaming** | Relógio de atividade (`_last_activity`, `touch_activity()`) alimentado por conteúdo/tool reais e espera de semáforo; timeouts de idle e wall-clock; abandono atômico de thread órfã via `mark_abandoned()`/`is_abandoned()` com grace de cancelamento | 1d95aa6 |
+
+### Testes atuais
+
+Validação executada neste checkout:
+
+- `scripts/check.sh`: Ruff e mypy limpos (256 arquivos).
+- Suíte completa (`.venv/bin/pytest -q tests`): 5.190 aprovados, 11 ignorados.
+- `mkdocs build --strict` (saída em diretório temporário): aprovada.
+
 Para reproduzir os cenários centrais:
 
 ```bash
@@ -146,5 +169,11 @@ Consulte os gatilhos e evidências esperadas em [Testes e qualidade](testes.md).
   escritores. Edições externas e substituições integrais não oferecem merge.
 - O salvamento conjunto das listas MCP não é uma transação com o handshake
   remoto, nem mescla edições concorrentes feitas a partir de snapshots antigos.
-- A escrita atômica adicionada cobre configurações e conexões; outros arquivos
-  de histórico, memória e metadados mantêm seus mecanismos próprios.
+- A escrita atômica cobre configurações, conexões e o snapshot de histórico da
+  sessão (`save_history` com `schema_version` e migração na leitura); memória e
+  outros metadados mantêm seus mecanismos próprios.
+- O falso `idle_timeout` por buffer saturado tem cobertura unitária determinística
+  (holder com >128 KB contínuos e `stdout_total` estagnado); o smoke end-to-end
+  com CLIs reais depende do ambiente.
+- O escopo por client do `pause_idle_if` é coberto por testes de isolamento MCP,
+  herança no background e consistência das capacidades públicas do AgentClient.

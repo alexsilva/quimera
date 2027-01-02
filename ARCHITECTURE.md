@@ -515,7 +515,7 @@ Os lookups dispersos de `quimera.profiles.get(...)` em `app/dispatch.py`, `app/t
 ### 7.4 Outros Problemas
 
 - **Adaptadores legados em `system_layer.py`**: `_LegacyProfileResolver` e `_LegacyAgentPoolAdapter` indicam migração de contrato incompleta.
-- **Cobertura de testes**: 2740+ testes passando. Lacunas em testes de integração de tasks (criação → execução → revisão), concorrência e cenários de falha.
+- **Cobertura de testes**: 5.190 aprovados e 11 ignorados na suíte completa atual (`pytest -q tests`). Lacunas em testes de integração de tasks (criação → execução → revisão), concorrência e cenários de falha.
 - **Logging**: feito via `print` estruturado; sem níveis de gravidade padronizados ou saída JSON.
 
 ---
@@ -532,7 +532,7 @@ Os lookups dispersos de `quimera.profiles.get(...)` em `app/dispatch.py`, `app/t
 - Sistema de tasks maduro (extraído para `tasks/`): revisão, failover, roteamento por especialidade.
 - Arquitetura orientada a goals com critérios de aceitação e regras de revisão.
 - Sistema de evidências para rastreamento de contexto verificável.
-- Boa cobertura de testes unitários (2740+ testes).
+- Boa cobertura de testes unitários (5.190 testes aprovados; 11 ignorados).
 
 ### Problemas Prioritários
 
