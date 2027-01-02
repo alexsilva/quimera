@@ -61,7 +61,9 @@ def test_orchestrator_prompt_is_separated_from_regular_chat():
     regular_prompt = builder.build(agent="claude", history=history, primary=False)
 
     assert "Você é o ORQUESTRADOR desta sessão" in orchestrator_prompt
-    assert "Agentes sob sua coordenação: claude." in orchestrator_prompt
+    assert "list_agents" in orchestrator_prompt
+    assert "Agentes sob sua coordenação:" not in orchestrator_prompt
+    assert "claude" not in orchestrator_prompt
     assert "Você é o ORQUESTRADOR desta sessão" not in regular_prompt
     assert "INCLUDE:orchestrator_prompt.md" not in orchestrator_prompt
     assert "INCLUDE:orchestrator_prompt.md" not in regular_prompt

@@ -121,10 +121,7 @@ class PromptBuilder:
             and not delegation_only
             and agent.lower() == str(orchestrator).lower()
         )
-        orchestrator_agents = ""
         if is_orchestrator:
-            coordinated = [n for n in active_agents if n.lower() != agent.lower()]
-            orchestrator_agents = ", ".join(coordinated) if coordinated else "nenhum"
             # O bloco dedicado de orquestração substitui as regras genéricas de rota,
             # evitando instruções de delegação duplicadas no prompt.
             route_agents = ""
@@ -216,7 +213,6 @@ class PromptBuilder:
             has_other_agents=has_other_agents,
             route_agents=route_agents,
             is_orchestrator=is_orchestrator,
-            orchestrator_agents=orchestrator_agents,
             delegation_only=delegation_only,
             is_first_speaker=is_first_speaker_flag,
             is_reviewer=is_reviewer,
