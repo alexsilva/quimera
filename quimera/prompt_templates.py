@@ -208,9 +208,33 @@ class PromptParser:
 class PromptTemplate:
     """Centraliza todos os textos fixos do prompt."""
 
+    INCLUDE_PATTERN = re.compile(r"<!--\s*INCLUDE:([A-Za-z0-9_.-]+)\s*-->")
+
     def __init__(self, path: Path):
         self._path = path
         self._text: str | None = None
+
+    def _expand_includes(self, template: str, stack: tuple[Path, ...] = ()) -> str:
+        """Expande fragmentos Markdown locais, detectando ciclos e arquivos ausentes."""
+        if not self.INCLUDE_PATTERN.search(template):
+            return template
+        current = self._path.resolve()
+        if current in stack:
+            chain = " -> ".join(path.name for path in (*stack, current))
+            raise ValueError(f"Ciclo de inclusão em templates de prompt: {chain}")
+        next_stack = (*stack, current)
+
+        def replace(match: re.Match[str]) -> str:
+            filename = match.group(1)
+            fragment_path = (self._path.parent / filename).resolve()
+            if fragment_path.parent != self._path.parent.resolve():
+                raise ValueError(f"Caminho de inclusão inválido: {filename}")
+            if not fragment_path.is_file():
+                raise FileNotFoundError(f"Fragmento de prompt não encontrado: {fragment_path}")
+            fragment = fragment_path.read_text(encoding="utf-8").strip()
+            return PromptTemplate(fragment_path)._expand_includes(fragment, next_stack)
+
+        return self.INCLUDE_PATTERN.sub(replace, template)
 
     def _load(self) -> str:
         return self._path.read_text(encoding="utf-8").strip()
@@ -274,6 +298,7 @@ class PromptTemplate:
     def render(self, **context) -> str:
         """Renderiza o prompt final a partir do template único."""
         template = PromptParser.resolve_conditionals(self._load(), context)
+        template = self._expand_includes(template)
         rendered = self._safe_format(template, **context)
         rendered = self._normalize_block_bodies(rendered)
         return re.sub(r"\n{3,}", "\n\n", rendered).strip()
