@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from typing import Protocol
 
+from ..agent_identity import normalize_agent_name
 from ..runtime.models import TaskRecord
 from .planning import _TaskAgentProto, can_execute_task, choose_best_agent, score_profile_for_task
 from .repository import TaskRepository
@@ -43,9 +44,7 @@ class TaskRouter:
     @staticmethod
     def _normalize_agent_name(agent_name: str | None) -> str:
         """Normaliza identificador de agente para comparações internas."""
-        if agent_name is None:
-            return ""
-        return str(agent_name).strip().lower().lstrip("/")
+        return normalize_agent_name(agent_name)
 
     @classmethod
     def _profile_lookup_keys(cls, profile: _TaskProfileProto) -> list[str]:

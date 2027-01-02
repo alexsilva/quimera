@@ -20,6 +20,7 @@ from email.utils import parsedate_to_datetime
 from typing import Callable, Optional
 
 from ...domain.agent_run_scope import run_in_current_context
+from ...agent_identity import normalize_agent_name
 from ..approval_broker import TrustedToolExecutionContext
 from ...prompt_templates import PromptText
 from ..streaming import apply_stream_diff, normalize_stream_diff
@@ -949,7 +950,10 @@ class ToolCallingDriver:
         Returns:
             Texto final da resposta do modelo, ou None em caso de falha.
         """
-        tools = resolve_tool_schemas(tool_executor) if tool_executor is not None else []
+        tools = (
+            resolve_tool_schemas(tool_executor, agent_name=agent_name)
+            if tool_executor is not None else []
+        )
         # AgentGateway fornece o ID observado pela sessão. Entradas diretas
         # (como o REPL do driver) ainda recebem um escopo novo por invocation,
         # evitando que uma leitura de turno anterior autorize a próxima.
@@ -1308,9 +1312,18 @@ class ToolCallingDriver:
         metadata: dict = {}
         if agent_name:
             metadata["calling_agent"] = agent_name
+        orchestrator_provider = getattr(
+            getattr(tool_executor, "_wiring", None), "orchestrator_provider", None
+        )
+        orchestrator = orchestrator_provider() if callable(orchestrator_provider) else None
+        is_orchestrator = bool(
+            agent_name and orchestrator
+            and normalize_agent_name(agent_name) == normalize_agent_name(orchestrator)
+        )
         trusted_context = TrustedToolExecutionContext(
             agent_name=agent_name,
             parent_agent=parent_agent,
+            delegation_budget_unlimited=is_orchestrator,
             run_id=run_id,
             transport=self._transport_name,
             server_origin=self._server_origin,

@@ -38,11 +38,15 @@ class ToolSearchTools:
         """Vincula o executor dono do registry para resolver o catálogo real."""
         self._executor_ref = weakref.ref(executor)
 
-    def _resolved_schemas(self) -> list[dict]:
+    def _resolved_schemas(self, call: ToolCall | None = None) -> list[dict]:
         from ..drivers.tool_schemas import resolve_tool_schemas
 
         executor = self._executor_ref() if self._executor_ref is not None else None
-        return resolve_tool_schemas(executor)
+        trusted = (call.metadata or {}).get("trusted_context") if call else None
+        agent_name = getattr(trusted, "agent_name", None)
+        if agent_name is None and isinstance(trusted, dict):
+            agent_name = trusted.get("agent_name")
+        return resolve_tool_schemas(executor, agent_name=agent_name)
 
     def search_tools(self, call: ToolCall) -> ToolResult:
         """Retorna schemas completos das tools pedidas e as habilita no escopo."""
@@ -51,7 +55,7 @@ class ToolSearchTools:
         max_results = call.arguments.get("max_results", TOOL_SEARCH_DEFAULT_RESULTS)
 
         outcome = match_deferred_schemas(
-            self._resolved_schemas(),
+            self._resolved_schemas(call),
             names=names,
             query=query or None,
             max_results=int(max_results),

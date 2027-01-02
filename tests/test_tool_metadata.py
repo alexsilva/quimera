@@ -11,6 +11,7 @@ from quimera.runtime.models import ToolCall
 from quimera.runtime.policy import ToolPolicy
 from quimera.runtime.tool_metadata import (
     TOOL_METADATA,
+    ORCHESTRATOR_READ_ONLY_TOOLS,
     ApprovalMode,
     ToolRisk,
     tools_for_http_profile,
@@ -132,3 +133,12 @@ def test_read_only_modes_fail_closed_for_mutating_tools():
 
     for mode_name in ("/design", "/review"):
         assert mutation_names <= set(MODES[mode_name].blocked_tools)
+
+
+def test_orchestrator_read_only_profile_allows_delegation_but_not_mutations():
+    assert {"delegate_task", "list_agents", "rate_delegation"} <= ORCHESTRATOR_READ_ONLY_TOOLS
+    assert "read_file" in ORCHESTRATOR_READ_ONLY_TOOLS
+    assert "write_file" not in ORCHESTRATOR_READ_ONLY_TOOLS
+    assert "apply_patch" not in ORCHESTRATOR_READ_ONLY_TOOLS
+    assert "run_shell" not in ORCHESTRATOR_READ_ONLY_TOOLS
+    assert "retrieve_memory" not in ORCHESTRATOR_READ_ONLY_TOOLS

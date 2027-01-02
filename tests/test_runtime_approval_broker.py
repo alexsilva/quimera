@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 
 from quimera.runtime.approval_broker import (
     ApprovalBroker,
+    ApprovalRequest,
     ApprovalScope,
     RiskLevel,
     TrustedToolExecutionContext,
@@ -976,3 +977,31 @@ def test_delegate_scope_limits_caller_and_target_agent(tmp_path):
     assert codex.ok is True
     assert gemini.ok is False
     approval.approve.assert_called_once()
+
+
+def test_orchestrator_delegation_budget_is_unlimited(tmp_path):
+    config = ToolRuntimeConfig(
+        workspace=Workspace(tmp_path),
+        delegation_budget_per_run=1,
+    )
+    broker = ApprovalBroker(config, MagicMock())
+    context = TrustedToolExecutionContext(
+        agent_name="orchestrator",
+        run_id="orchestrator-run",
+        delegation_budget=1,
+        delegation_budget_unlimited=True,
+    )
+    request = ApprovalRequest(
+        id="request-1",
+        tool_name="delegate_task",
+        arguments={"target_agent": "codex"},
+        risk=RiskLevel.DELEGATION,
+        context=context,
+        summary="delegate",
+    )
+
+    assert all(
+        broker._delegation_within_budget(request, consume=True)
+        for _ in range(10)
+    )
+    assert broker._delegation_budget == {}

@@ -39,6 +39,7 @@ class TrustedToolExecutionContext:
     http_profile: str | None = None
     approval_scope_id: str | None = None
     delegation_budget: int | None = None
+    delegation_budget_unlimited: bool = False
     http_delegate_auto_approve: bool = False
 
     @classmethod
@@ -79,6 +80,9 @@ class TrustedToolExecutionContext:
                 approval_scope_id=_clean(raw.get("approval_scope_id")),
                 delegation_budget=_positive_int_or_none(
                     raw.get("delegation_budget")
+                ),
+                delegation_budget_unlimited=bool(
+                    raw.get("delegation_budget_unlimited", False)
                 ),
                 http_delegate_auto_approve=bool(
                     raw.get("http_delegate_auto_approve", False)
@@ -472,6 +476,8 @@ class ApprovalBroker:
     def _delegation_within_budget(
         self, request: ApprovalRequest, *, consume: bool
     ) -> bool:
+        if request.context.delegation_budget_unlimited:
+            return True
         budget = request.context.delegation_budget
         if budget is None:
             budget = int(

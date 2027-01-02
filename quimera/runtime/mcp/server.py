@@ -28,6 +28,8 @@ import time
 import uuid
 from collections.abc import Iterable
 from pathlib import Path
+
+from ...agent_identity import normalize_agent_name
 from typing import IO, Any, Protocol
 
 from quimera.domain.agent_run_events import AgentRunEvent, coerce_agent_run_sink
@@ -808,7 +810,9 @@ class MCPServer:
             )
 
     def _handle_tools_list(self, msg_id: Any, params: dict, state: dict | None = None) -> dict:
-        schemas = resolve_tool_schemas(self._executor)
+        schemas = resolve_tool_schemas(
+            self._executor, agent_name=(state or {}).get("agent_name")
+        )
         if self._allowed_tools is not None:
             schemas = [
                 schema
@@ -862,8 +866,17 @@ class MCPServer:
         client_info = state.get("client_info") or {}
         if not isinstance(client_info, dict):
             client_info = {}
+        orchestrator_provider = getattr(
+            getattr(self._executor, "_wiring", None), "orchestrator_provider", None
+        )
+        orchestrator = orchestrator_provider() if callable(orchestrator_provider) else None
+        agent_name = state.get("agent_name")
+        is_orchestrator = bool(
+            agent_name and orchestrator
+            and normalize_agent_name(agent_name) == normalize_agent_name(orchestrator)
+        )
         trusted_context = TrustedToolExecutionContext(
-            agent_name=state.get("agent_name"),
+            agent_name=agent_name,
             parent_agent=state.get("parent_agent"),
             run_id=state.get("trusted_run_id") or f"{real_transport}:{uuid.uuid4()}",
             parent_run_id=state.get("parent_run_id"),
@@ -877,6 +890,7 @@ class MCPServer:
             http_profile=state.get("http_profile"),
             approval_scope_id=state.get("approval_scope_id"),
             delegation_budget=state.get("delegation_budget"),
+            delegation_budget_unlimited=is_orchestrator,
             http_delegate_auto_approve=bool(state.get("http_delegate_auto_approve", False)),
         )
         cancel_event = threading.Event()
@@ -894,7 +908,9 @@ class MCPServer:
         try:
             available_tools = {
                 schema.get("function", {}).get("name")
-                for schema in resolve_tool_schemas(self._executor)
+                for schema in resolve_tool_schemas(
+                    self._executor, agent_name=(state or {}).get("agent_name")
+                )
             }
             available_tools.discard(None)
         except Exception:

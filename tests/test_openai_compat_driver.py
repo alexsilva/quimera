@@ -297,6 +297,31 @@ def test_delegate_schema_includes_role_and_access_list():
     assert step_properties["access_list"]["items"]["type"] == "string"
 
 
+def test_orchestrator_tool_profile_exposes_read_only_and_delegation_tools():
+    mock_executor = MagicMock()
+    mock_executor.config = SimpleNamespace(db_path="/tmp/tasks.db", workspace=SimpleNamespace(tasks_db="/tmp/tasks.db"))
+    mock_executor.policy = SimpleNamespace(blocked_tools=[], allowed_tools=None)
+    mock_executor._wiring.orchestrator_provider = lambda: "orch"
+    mock_executor.is_delegate_available.return_value = True
+    mock_executor.is_tasks_available.return_value = True
+    mock_executor.is_workflows_available.return_value = True
+    mock_executor.is_ask_user_available.return_value = True
+    mock_executor.is_update_state_available.return_value = True
+    mock_executor.is_capture_tui_screenshot_available.return_value = True
+    mock_executor.registry.names.return_value = [
+        schema["function"]["name"] for schema in TOOL_SCHEMAS
+    ]
+
+    actual = {
+        schema["function"]["name"]
+        for schema in resolve_tool_schemas(mock_executor, agent_name="ORCH")
+    }
+
+    assert {"read_file", "list_files", "grep_search", "search_tools"} <= actual
+    assert {"delegate_task", "list_agents", "rate_delegation"} <= actual
+    assert not {"write_file", "apply_patch", "run_shell", "exec_command"} & actual
+
+
 def test_resolve_tool_schemas_hides_task_tools_without_db():
     """Verifica que Test resolve tool schemas hides task tools without db."""
     mock_executor = MagicMock()

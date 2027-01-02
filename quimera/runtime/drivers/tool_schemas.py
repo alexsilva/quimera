@@ -10,7 +10,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from copy import deepcopy
 
-from ..tool_metadata import get_tool_metadata
+from ...agent_identity import normalize_agent_name
+
+from ..tool_metadata import ORCHESTRATOR_READ_ONLY_TOOLS, get_tool_metadata
 from .tool_catalog import TOOL_SPECS, ToolSpec, materialize_tool_schemas
 
 _BRIDGE_SCHEMAS: list[dict] = []
@@ -52,12 +54,29 @@ def _capability_available(tool_executor, capability: str) -> bool:
     return bool(callable(checker) and checker())
 
 
-def resolve_tool_schemas(tool_executor=None) -> list[dict]:
+def resolve_tool_schemas(
+    tool_executor=None, *, agent_name: str | None = None
+) -> list[dict]:
     """Retorna somente schemas coerentes com o executor e a policy atuais."""
     schemas = list(TOOL_SCHEMAS)
     schemas.extend(get_bridge_schemas())
     if tool_executor is None:
         return schemas
+
+    orchestrator_provider = getattr(
+        getattr(tool_executor, "_wiring", None), "orchestrator_provider", None
+    )
+    orchestrator = orchestrator_provider() if callable(orchestrator_provider) else None
+    if (
+        agent_name
+        and orchestrator
+        and normalize_agent_name(agent_name) == normalize_agent_name(orchestrator)
+    ):
+        schemas = [
+            schema for schema in schemas
+            if schema["function"]["name"] in ORCHESTRATOR_READ_ONLY_TOOLS
+            or schema["function"]["name"] == "search_tools"
+        ]
 
     registry = getattr(tool_executor, "registry", None)
     if registry is not None and hasattr(registry, "names"):

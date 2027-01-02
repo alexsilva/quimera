@@ -26,6 +26,7 @@ import json
 import logging
 from typing import Callable, Protocol
 
+from ...agent_identity import normalize_agent_name
 from ..approval import TrustedToolExecutionContext
 from ..config import ToolRuntimeConfig
 from ..models import ToolCall, ToolResult
@@ -252,9 +253,7 @@ class TaskTools(
     @staticmethod
     def _normalize_agent_identity(agent_name: str | None) -> str:
         """Normaliza o nome de um agente para comparação (mesma regra do delegate)."""
-        if agent_name is None:
-            return ""
-        return str(agent_name).strip().lower().lstrip("/")
+        return normalize_agent_name(agent_name)
 
     def cancel_task(self, call: ToolCall) -> ToolResult:
         """Cancela uma delegação em execução.

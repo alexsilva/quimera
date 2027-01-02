@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Callable, Protocol, cast
 if TYPE_CHECKING:
     from typing_extensions import NotRequired, TypedDict
 
+from ...agent_identity import normalize_agent_name
 from ..config import (
     DEFAULT_DELEGATE_MAX_CONTEXT_CHARS,
     DEFAULT_DELEGATE_MAX_REQUEST_CHARS,
@@ -357,9 +358,7 @@ class DelegateTools(ToolBase):
     @staticmethod
     def _normalize_agent_identity(agent_name: str | None) -> str:
         """Normaliza o nome de um agente para comparação."""
-        if agent_name is None:
-            return ""
-        return str(agent_name).strip().lower().lstrip("/")
+        return normalize_agent_name(agent_name)
 
     def _resolve_active_agents(self) -> set[str]:
         """Retorna o conjunto de agentes ativos via o provider injetado."""
@@ -1814,23 +1813,12 @@ class DelegateTools(ToolBase):
             }
         ]
 
-        _ORCHESTRATOR_MAX_STEPS = 3
-
         if steps_raw is not None:
             if not isinstance(steps_raw, list):
                 return ToolResult(
                     ok=False,
                     tool_name=call.name,
                     error="'steps' must be a list of objects when provided",
-                )
-            if is_orchestrator_call and 1 + len(steps_raw) > _ORCHESTRATOR_MAX_STEPS:
-                return ToolResult(
-                    ok=False,
-                    tool_name=call.name,
-                    error=(
-                        f"Orchestrator mode allows at most {_ORCHESTRATOR_MAX_STEPS} steps "
-                        f"(got {1 + len(steps_raw)}). Split into smaller delegations."
-                    ),
                 )
             for idx, item in enumerate(steps_raw):
                 if not isinstance(item, dict):

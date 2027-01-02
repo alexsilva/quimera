@@ -439,6 +439,12 @@ TOOL_METADATA: dict[str, ToolMetadata] = {
 }
 
 
+ORCHESTRATOR_READ_ONLY_TOOLS = frozenset(
+    name for name, metadata in TOOL_METADATA.items() if not metadata.mutates
+) - frozenset({"retrieve_memory"}) | frozenset(
+    {"delegate_task", "list_agents", "rate_delegation"}
+)
+
 def get_tool_metadata(tool_name: str) -> ToolMetadata | None:
     """Retorna metadados nativos, ou ``None`` para tool externa/desconhecida."""
     return TOOL_METADATA.get(tool_name)

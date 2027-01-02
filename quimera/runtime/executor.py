@@ -5,13 +5,14 @@ import logging
 from dataclasses import dataclass
 from typing import Callable, ClassVar
 
+from ..agent_identity import normalize_agent_name
 from .approval import ApprovalHandler, ApprovalManager
 from .approval_broker import TrustedToolExecutionContext
 from .config import ToolRuntimeConfig
 from .models import ToolCall, ToolResult
 from .policy import ToolPolicy, ToolPolicyError
 from .registry import ToolRegistry
-from .tool_metadata import get_tool_metadata
+from .tool_metadata import ORCHESTRATOR_READ_ONLY_TOOLS, get_tool_metadata
 from .tools import browser as browser_tools
 from .tools import delegate as delegate_module
 from .tools import files as files_tools
@@ -468,6 +469,7 @@ class ToolExecutor:
         """
         normalized_call = self._with_tool_call_id(self._normalize_call(call))
         try:
+            self._validate_orchestrator_tool_profile(normalized_call)
             # O callback por chamada viaja na metadata até a tool. Não grave o
             # valor nos helpers compartilhados: tools/call MCP e lotes nativos
             # podem executar em threads diferentes com callbacks distintos.
@@ -533,6 +535,18 @@ class ToolExecutor:
             return ToolResult(ok=False, tool_name=normalized_call.name, error=str(exc))
         except Exception as exc:  # noqa: BLE001
             return ToolResult(ok=False, tool_name=normalized_call.name, error=f"Falha inesperada: {exc}")
+
+    def _validate_orchestrator_tool_profile(self, call: ToolCall) -> None:
+        context = TrustedToolExecutionContext.from_trusted_metadata(call.metadata)
+        caller = normalize_agent_name(context.agent_name)
+        provider = self._wiring.orchestrator_provider
+        orchestrator = provider() if callable(provider) else None
+        expected = normalize_agent_name(orchestrator)
+        if caller and expected and caller == expected:
+            if call.name not in ORCHESTRATOR_READ_ONLY_TOOLS and call.name != "search_tools":
+                raise ToolPolicyError(
+                    f"Tool '{call.name}' is not allowed by the orchestrator read-only profile."
+                )
 
     def _normalize_call(self, call: ToolCall) -> ToolCall:
         """Canoniza aliases conhecidos de tools para aumentar robustez com modelos menos estritos."""

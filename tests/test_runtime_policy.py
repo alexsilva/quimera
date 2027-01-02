@@ -3,6 +3,8 @@ from pathlib import Path
 import pytest
 
 from quimera.runtime.config import ToolRuntimeConfig
+from quimera.runtime.approval_broker import TrustedToolExecutionContext
+from quimera.runtime.executor import ToolExecutor
 from quimera.workspace import Workspace
 from quimera.runtime.models import ToolCall
 from quimera.runtime.policy import PathPermissionError, ToolPolicyError, is_path_inside
@@ -653,3 +655,26 @@ def test_is_path_inside_with_symlinked_root(tmp_path):
 
     child = real_root / "file.txt"
     assert is_path_inside(child, root_alias) is True
+
+def test_orchestrator_execution_profile_blocks_mutations_but_allows_delegation(
+    config, mock_handler
+):
+    executor = ToolExecutor(config, mock_handler)
+    executor.set_orchestrator_provider(lambda: "orch")
+    trusted = {"trusted_context": TrustedToolExecutionContext(agent_name="orch")}
+
+    executor._validate_orchestrator_tool_profile(
+        ToolCall(name="delegate_task", arguments={}, metadata=trusted)
+    )
+    executor._validate_orchestrator_tool_profile(
+        ToolCall(name="rate_delegation", arguments={}, metadata=trusted)
+    )
+
+    with pytest.raises(ToolPolicyError, match="read-only profile"):
+        executor._validate_orchestrator_tool_profile(
+            ToolCall(
+                name="write_file",
+                arguments={"path": "blocked.txt", "content": "no"},
+                metadata=trusted,
+            )
+        )
