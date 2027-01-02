@@ -4,10 +4,16 @@ from __future__ import annotations
 import logging
 import ast
 import fnmatch
+import json
 import os
 import re
 import threading
 from pathlib import Path
+
+try:
+    import sh
+except ImportError:  # sh is optional on platforms where it is unavailable.
+    sh = None
 
 from ..config import ToolRuntimeConfig
 from ..models import ToolCall, ToolResult
@@ -462,7 +468,95 @@ class FileTools(ToolBase):
             return ToolResult(ok=False, tool_name=call.name, error=str(exc))
 
     def grep_search(self, call: ToolCall) -> ToolResult:
-        """Busca padrão textual em arquivos com suporte a glob, contexto e exclusão de diretórios."""
+        """Busca texto com ripgrep quando disponível e usa Python como fallback."""
+        if sh is not None and sh.which("rg"):
+            try:
+                return self._grep_search_rg(call)
+            except Exception as exc:  # noqa: BLE001 - preserva o fallback original
+                _logger.debug("grep_search: ripgrep indisponível; usando fallback Python: %s", exc)
+        return self._grep_search_python(call)
+
+    def _grep_search_rg(self, call: ToolCall) -> ToolResult:
+        """Executa ripgrep via sh e preserva o formato de saída da ferramenta."""
+        staging = get_staging_root()
+        workspace = self.workspace.cwd
+        base = self._resolve(call.arguments.get("path", "."))
+        pattern = str(call.arguments["pattern"])
+        include_glob = call.arguments.get("include_glob") or call.arguments.get("glob")
+        max_results = self._resolve_search_limit(call.arguments.get("max_results"))
+        context_lines = self._resolve_context_lines(call.arguments.get("context_lines"))
+        excluded_dirs = self._resolve_excluded_search_dirs(call.arguments.get("exclude_dirs"))
+        use_regex = bool(call.arguments.get("regex", False))
+        ignore_case = bool(call.arguments.get("ignore_case", False))
+
+        search_paths = [base]
+        if staging and base.is_relative_to(staging):
+            workspace_base = (workspace / base.relative_to(staging)).resolve()
+            if workspace_base.exists() and workspace_base != base:
+                search_paths.append(workspace_base)
+
+        results: list[str] = []
+        seen_results: set[tuple[str, int, str]] = set()
+        file_lines: dict[Path, list[str]] = {}
+        match_count = 0
+        for search_path in search_paths:
+            if not search_path.exists():
+                continue
+            args = ["--json", "--hidden", "--no-ignore", "--color", "never"]
+            for dirname in sorted(excluded_dirs):
+                args.extend(["--glob", f"!**/{dirname}/**", "--glob", f"!{dirname}/**"])
+            args.append("--regexp" if use_regex else "--fixed-strings")
+            if ignore_case:
+                args.append("--ignore-case")
+            args.extend(["--", pattern, str(search_path)])
+            output = sh.rg(*args, _ok_code=[0, 1])
+
+            for raw_event in str(output).splitlines():
+                event = json.loads(raw_event)
+                if event.get("type") != "match":
+                    continue
+                data = event["data"]
+                raw_file = data["path"].get("text")
+                line_no = int(data["line_number"])
+                line = data["lines"].get("text", "").rstrip("\r\n")
+                if raw_file is None:
+                    continue
+                file_path = Path(raw_file)
+                try:
+                    resolved_file = file_path.resolve()
+                except OSError:
+                    continue
+                if not self._is_allowed_path(resolved_file):
+                    continue
+                display_path = self._display_path(file_path, workspace=workspace, staging=staging)
+                if include_glob and not self._matches_search_glob(display_path, include_glob):
+                    continue
+
+                match_key = (str(display_path), line_no, line)
+                if match_key in seen_results:
+                    continue
+                match_count += 1
+                if file_path not in file_lines:
+                    try:
+                        file_lines[file_path] = file_path.read_text(encoding="utf-8").splitlines()
+                    except (OSError, UnicodeError):
+                        file_lines[file_path] = [line]
+                lines = file_lines[file_path]
+                start = max(1, line_no - context_lines)
+                end = min(len(lines), line_no + context_lines)
+                for context_no in range(start, end + 1):
+                    context_line = lines[context_no - 1]
+                    result_key = (str(display_path), context_no, context_line)
+                    if result_key in seen_results:
+                        continue
+                    seen_results.add(result_key)
+                    results.append(f"{display_path}:{context_no}:{context_line}")
+                if match_count >= max_results:
+                    return ToolResult(ok=True, tool_name=call.name, content="\n".join(results), truncated=True)
+        return ToolResult(ok=True, tool_name=call.name, content="\n".join(results))
+
+    def _grep_search_python(self, call: ToolCall) -> ToolResult:
+        """Implementação Python original, usada como fallback."""
         staging = get_staging_root()
         workspace = self.workspace.cwd
         raw_path = call.arguments.get("path", ".")
