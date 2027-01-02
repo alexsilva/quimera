@@ -5354,6 +5354,292 @@ def test_call_api_wall_timeout_waits_for_driver_completion(renderer, monkeypatch
     assert client.agent_running is False
 
 
+def _api_profile():
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        driver="openai_compat",
+        model="test-model",
+        base_url="http://localhost",
+        api_key_env=None,
+        tool_use_reliability="medium",
+        supports_tools=True,
+    )
+
+
+def test_call_api_idle_timeout_abandons_orphan_and_ignores_late_callbacks(renderer, monkeypatch):
+    """Stream parado vira idle_timeout e libera a rodada mesmo com transporte pendurado."""
+    import threading as _threading
+    import time as _time
+
+    client = AgentClient(renderer, idle_timeout=0.05, api_cancel_grace_seconds=0.05)
+    profile = _api_profile()
+    started = _threading.Event()
+    release = _threading.Event()
+    finished = _threading.Event()
+    received = []
+    created = []
+
+    class Driver:
+        def __init__(self):
+            self.close = MagicMock()
+
+        def run(self, **kwargs):
+            started.set()
+            release.wait(timeout=1)
+            on_text_chunk = kwargs.get("on_text_chunk")
+            if callable(on_text_chunk):
+                on_text_chunk("tarde")
+            on_tool_call = kwargs.get("on_tool_call")
+            if callable(on_tool_call):
+                on_tool_call("read_file", {"path": "README.md"})
+            finished.set()
+            return "late-response"
+
+    def make_driver(**_kwargs):
+        driver = Driver()
+        created.append(driver)
+        return driver
+
+    monkeypatch.setattr("quimera.agents.client.OpenAICompatDriver", make_driver)
+    monkeypatch.setattr(client, "_start_esc_monitor", lambda: None)
+    monkeypatch.setattr(client, "_stop_esc_monitor", lambda: None)
+
+    monotonic_started = _time.monotonic()
+    result = client._call_api(
+        "test-agent", profile, "prompt",
+        silent=True, show_status=False, on_text_chunk=received.append,
+    )
+    elapsed = _time.monotonic() - monotonic_started
+
+    assert result is None
+    assert started.is_set()
+    assert elapsed < 0.8
+    assert client.has_active_work() is False
+    failure = client.last_run_failure
+    assert failure is not None
+    assert failure["error_kind"] == "idle_timeout"
+    assert "idle timeout" in failure["message"]
+    assert created and created[0].close.call_count == 1
+
+    release.set()
+    assert finished.wait(timeout=1)
+    # Callbacks tardios da thread órfã não podem chegar ao renderer/stream.
+    assert received == []
+    assert created[0].close.call_count == 1
+
+
+def test_call_api_idle_timeout_resets_on_api_activity(renderer, monkeypatch):
+    """Atividade real no stream reinicia o relógio de idle."""
+    import time as _time
+
+    client = AgentClient(renderer, idle_timeout=0.2, api_cancel_grace_seconds=0.05)
+    profile = _api_profile()
+
+    class Driver:
+        def run(self, **kwargs):
+            on_activity = kwargs.get("on_activity")
+            assert callable(on_activity)
+            for _ in range(8):
+                _time.sleep(0.04)
+                on_activity()
+            return "ok"
+
+    monkeypatch.setattr("quimera.agents.client.OpenAICompatDriver", lambda **_: Driver())
+    monkeypatch.setattr(client, "_start_esc_monitor", lambda: None)
+    monkeypatch.setattr(client, "_stop_esc_monitor", lambda: None)
+
+    result = client._call_api(
+        "test-agent", profile, "prompt", silent=True, show_status=False,
+    )
+
+    assert result == "ok"
+    assert client.last_run_failure is None
+
+
+def test_call_api_idle_timeout_resets_with_pause_idle_if(renderer, monkeypatch):
+    """pause_idle_if (MCP pendente) suspende o idle e reinicia o baseline."""
+    import time as _time
+
+    client = AgentClient(
+        renderer,
+        idle_timeout=0.05,
+        api_cancel_grace_seconds=0.02,
+        pause_idle_if=lambda: True,
+    )
+    profile = _api_profile()
+
+    class Driver:
+        def run(self, **_kwargs):
+            _time.sleep(0.15)
+            return "ok"
+
+    monkeypatch.setattr("quimera.agents.client.OpenAICompatDriver", lambda **_: Driver())
+    monkeypatch.setattr(client, "_start_esc_monitor", lambda: None)
+    monkeypatch.setattr(client, "_stop_esc_monitor", lambda: None)
+
+    result = client._call_api(
+        "test-agent", profile, "prompt", silent=True, show_status=False,
+    )
+
+    assert result == "ok"
+    assert client.last_run_failure is None
+
+
+def test_call_api_idle_timeout_suspended_during_active_tool(renderer, monkeypatch):
+    """Tool em execução pausa o idle e toca o relógio ao terminar."""
+    import time as _time
+
+    client = AgentClient(renderer, idle_timeout=0.05, api_cancel_grace_seconds=0.02)
+    profile = _api_profile()
+
+    class Driver:
+        def run(self, **kwargs):
+            assert kwargs["begin_tool_execution"]() is True
+            try:
+                _time.sleep(0.15)
+            finally:
+                kwargs["end_tool_execution"]()
+            return "ok"
+
+    monkeypatch.setattr("quimera.agents.client.OpenAICompatDriver", lambda **_: Driver())
+    monkeypatch.setattr(client, "_start_esc_monitor", lambda: None)
+    monkeypatch.setattr(client, "_stop_esc_monitor", lambda: None)
+
+    result = client._call_api(
+        "test-agent", profile, "prompt", silent=True, show_status=False,
+    )
+
+    assert result == "ok"
+    assert client.last_run_failure is None
+
+
+def test_call_api_cancel_grace_does_not_abandon_active_tool_on_primary(renderer, monkeypatch):
+    """Grace de cancelamento não abandona thread que está dentro de uma tool."""
+    import threading as _threading
+
+    client = AgentClient(renderer, api_cancel_grace_seconds=0.01)
+    profile = _api_profile()
+    tool_started = _threading.Event()
+    release_tool = _threading.Event()
+    created = []
+
+    class Driver:
+        def __init__(self):
+            self.close = MagicMock()
+
+        def run(self, **kwargs):
+            assert kwargs["begin_tool_execution"]() is True
+            tool_started.set()
+            try:
+                release_tool.wait(timeout=2)
+            finally:
+                kwargs["end_tool_execution"]()
+            return "done"
+
+    def make_driver(**_kwargs):
+        driver = Driver()
+        created.append(driver)
+        return driver
+
+    monkeypatch.setattr("quimera.agents.client.OpenAICompatDriver", make_driver)
+    monkeypatch.setattr(client, "_start_esc_monitor", lambda: None)
+    monkeypatch.setattr(client, "_stop_esc_monitor", lambda: None)
+
+    holder = {}
+    api_thread = _threading.Thread(
+        target=lambda: holder.setdefault(
+            "result",
+            client._call_api(
+                "test-agent", profile, "prompt", silent=True, show_status=False,
+            ),
+        )
+    )
+    api_thread.start()
+    assert tool_started.wait(timeout=1)
+    client._cancel_event.set()
+    api_thread.join(timeout=0.15)
+    assert api_thread.is_alive()
+    release_tool.set()
+    api_thread.join(timeout=1)
+    assert not api_thread.is_alive()
+    assert holder["result"] is None
+    assert client.last_run_failure is not None
+    assert client.last_run_failure["error_kind"] == "cancelled"
+    assert created[0].close.call_count >= 1
+
+
+def test_api_run_abandon_is_atomic_with_tool_boundary():
+    """Abandono não marca com tool ativa nem deixa tool começar depois."""
+    from quimera.agents.client import _ApiRun
+
+    run = _ApiRun(
+        agent="test-agent",
+        prompt="prompt",
+        driver=None,
+        tool_executor=None,
+        approval_scope=None,
+        quiet=True,
+        silent=True,
+        from_agent=None,
+        run_id=None,
+        on_text_chunk=None,
+        progress_callback=None,
+        run_activity_callback=None,
+    )
+    assert run.begin_tool_execution() is True
+    assert run.mark_abandoned() is False
+    assert run.is_abandoned() is False
+
+    run.end_tool_execution()
+    assert run.mark_abandoned() is True
+    assert run.is_abandoned() is True
+    assert run.begin_tool_execution() is False
+
+    run.set_result("late")
+    run.set_error(RuntimeError("late"))
+    assert run.result is None
+    assert run.error is None
+
+
+def test_call_api_accepts_legacy_driver_without_on_activity(renderer, monkeypatch):
+    """Drivers legados sem on_activity continuam executando sem TypeError."""
+    client = AgentClient(renderer)
+    profile = _api_profile()
+
+    class LegacyDriver:
+        def run(
+            self,
+            prompt,
+            tool_executor=None,
+            agent_name=None,
+            parent_agent=None,
+            run_id=None,
+            quiet=False,
+            cancel_event=None,
+            on_tool_call=None,
+            on_tool_result=None,
+            on_tool_abort=None,
+            on_text_chunk=None,
+            progress_callback=None,
+            begin_tool_execution=None,
+            end_tool_execution=None,
+        ):
+            return f"legacy:{prompt}"
+
+    monkeypatch.setattr(
+        "quimera.agents.client.OpenAICompatDriver", lambda **_: LegacyDriver()
+    )
+    monkeypatch.setattr(client, "_start_esc_monitor", lambda: None)
+    monkeypatch.setattr(client, "_stop_esc_monitor", lambda: None)
+
+    result = client._call_api(
+        "test-agent", profile, "prompt", silent=True, show_status=False,
+    )
+
+    assert result == "legacy:prompt"
+
+
 def test_tool_preview_metadata_overrides_bound_agent(renderer):
     """Metadata MCP deve prevalecer sobre o agente fallback ligado ao callback."""
     from types import SimpleNamespace

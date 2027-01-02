@@ -19,6 +19,7 @@ from .openai_compat import (
     ToolCallingDriver,
     ToolLoopBudget,
     TransientAPIError,
+    _call_with_optional_activity,
 )
 
 _logger = logging.getLogger(__name__)
@@ -56,6 +57,7 @@ class CloudBackend(Protocol):
         *,
         cancel_event=None,
         on_text_chunk=None,
+        on_activity=None,
     ) -> tuple[str, list[dict]]: ...
     def unauthorized_error(self) -> FatalAPIError: ...
     def timeout_error(self, exc: httpx.TimeoutException) -> TransientAPIError: ...
@@ -232,6 +234,7 @@ class CloudDriver(ToolCallingDriver):
         tools: list[dict],
         cancel_event=None,
         on_text_chunk=None,
+        on_activity=None,
     ) -> tuple[str, list[dict]]:
         """Executa transporte, refresh e tratamento de rede uma única vez."""
         for attempt in range(2):
@@ -260,10 +263,12 @@ class CloudDriver(ToolCallingDriver):
                             detail,
                             response.headers,
                         )
-                    return self._backend.consume_stream(
+                    return _call_with_optional_activity(
+                        self._backend.consume_stream,
                         response,
                         cancel_event=cancel_event,
                         on_text_chunk=on_text_chunk,
+                        on_activity=on_activity,
                     )
             except httpx.TimeoutException as exc:
                 raise self._backend.timeout_error(exc) from exc
@@ -274,15 +279,23 @@ class CloudDriver(ToolCallingDriver):
         raise self._backend.unauthorized_error()
 
     # Compatibilidade para testes/extensões que usavam os nomes específicos.
-    def _responses_turn(self, messages, tools, cancel_event=None, on_text_chunk=None):
+    def _responses_turn(
+        self, messages, tools, cancel_event=None, on_text_chunk=None, on_activity=None,
+    ):
         if self.provider != "codexcloud":
             raise AttributeError("_responses_turn")
-        return self._cloud_turn(messages, tools, cancel_event, on_text_chunk)
+        return self._cloud_turn(
+            messages, tools, cancel_event, on_text_chunk, on_activity,
+        )
 
-    def _messages_turn(self, messages, tools, cancel_event=None, on_text_chunk=None):
+    def _messages_turn(
+        self, messages, tools, cancel_event=None, on_text_chunk=None, on_activity=None,
+    ):
         if self.provider != "claudecloud":
             raise AttributeError("_messages_turn")
-        return self._cloud_turn(messages, tools, cancel_event, on_text_chunk)
+        return self._cloud_turn(
+            messages, tools, cancel_event, on_text_chunk, on_activity,
+        )
 
     def _chat_streaming(
         self,
@@ -291,12 +304,14 @@ class CloudDriver(ToolCallingDriver):
         tools: list[dict] | None = None,
         cancel_event=None,
         on_text_chunk=None,
+        on_activity=None,
     ) -> tuple[str, list[dict]]:
         return self._cloud_turn(
             messages,
             tools or [],
             cancel_event=cancel_event,
             on_text_chunk=on_text_chunk,
+            on_activity=on_activity,
         )
 
 

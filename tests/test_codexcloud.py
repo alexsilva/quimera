@@ -423,6 +423,48 @@ def test_responses_turn_streams_text_and_reasoning():
     driver.close()
 
 
+def test_responses_turn_reports_activity_only_for_real_content():
+    events = [
+        {"type": "response.created"},
+        {"type": "response.output_text.delta", "delta": ""},
+        {"type": "response.reasoning_summary_text.delta", "delta": ""},
+        {"type": "response.output_text.delta", "delta": "Olá"},
+        {"type": "response.output_text.delta", "delta": ", mundo"},
+        {
+            "type": "response.output_item.done",
+            "item": {
+                "type": "function_call",
+                "call_id": "call_1",
+                "name": "ping",
+                "arguments": "{}",
+            },
+        },
+        {
+            "type": "response.completed",
+            "response": {"usage": {"input_tokens": 1, "output_tokens": 2}},
+        },
+    ]
+
+    def handler(request):
+        return httpx.Response(
+            200, text=_sse(events), headers={"content-type": "text/event-stream"}
+        )
+
+    driver = _make_driver(handler)
+    activity: list[int] = []
+
+    text, tool_calls = driver._responses_turn(
+        [{"role": "user", "content": "oi"}],
+        [],
+        on_activity=lambda: activity.append(1),
+    )
+
+    assert text == "Olá, mundo"
+    assert tool_calls and tool_calls[0]["name"] == "ping"
+    assert len(activity) == 3
+    driver.close()
+
+
 def test_chat_forwards_tools_keyword_to_responses_turn():
     """Regressão: a base chama _chat_streaming(messages, tools=...) por keyword."""
     events = [

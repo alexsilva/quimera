@@ -25,6 +25,7 @@ from .openai_compat import (
     FatalAPIError,
     ToolLoopBudget,
     TransientAPIError,
+    _notify_activity,
     _parse_retry_after,
     _parse_tool_arguments,
 )
@@ -481,6 +482,7 @@ class ClaudeCloudBackend:
         response: httpx.Response,
         cancel_event=None,
         on_text_chunk=None,
+        on_activity=None,
     ) -> tuple[str, list[dict]]:
         """Consome os eventos SSE de um turno e retorna (texto, tool_calls)."""
         text = ""
@@ -539,6 +541,7 @@ class ClaudeCloudBackend:
                 if dtype == "text_delta":
                     piece = str(delta.get("text") or "")
                     if piece:
+                        _notify_activity(on_activity)
                         _close_thinking()
                         text += piece
                         _emit(piece)
@@ -548,10 +551,14 @@ class ClaudeCloudBackend:
                 elif dtype == "input_json_delta":
                     buf = tool_buffers.get(index)
                     if buf is not None:
-                        buf["json"] += str(delta.get("partial_json") or "")
+                        partial_json = str(delta.get("partial_json") or "")
+                        if partial_json:
+                            _notify_activity(on_activity)
+                        buf["json"] += partial_json
                 elif dtype == "thinking_delta":
                     piece = str(delta.get("thinking") or "")
                     if piece:
+                        _notify_activity(on_activity)
                         block = blocks.get(index)
                         if block is not None and block.get("type") == "thinking":
                             block["thinking"] += piece
@@ -563,9 +570,12 @@ class ClaudeCloudBackend:
                 elif dtype == "signature_delta":
                     # Assinatura criptográfica do bloco thinking: obrigatória
                     # no replay, nunca exibida.
+                    signature = str(delta.get("signature") or "")
+                    if signature:
+                        _notify_activity(on_activity)
                     block = blocks.get(index)
                     if block is not None and block.get("type") == "thinking":
-                        block["signature"] += str(delta.get("signature") or "")
+                        block["signature"] += signature
                 continue
 
             if etype == "content_block_stop":

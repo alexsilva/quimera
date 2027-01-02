@@ -24,6 +24,7 @@ from .openai_compat import (
     FatalAPIError,
     ToolLoopBudget,
     TransientAPIError,
+    _notify_activity,
     _parse_retry_after,
     _parse_tool_arguments,
 )
@@ -354,6 +355,7 @@ class CodexCloudBackend:
         response: httpx.Response,
         cancel_event=None,
         on_text_chunk=None,
+        on_activity=None,
     ) -> tuple[str, list[dict]]:
         """Consome os eventos SSE de um turno e retorna (texto, tool_calls)."""
         text = ""
@@ -392,6 +394,7 @@ class CodexCloudBackend:
                 delta = str(event.get("delta") or "")
                 if not delta:
                     continue
+                _notify_activity(on_activity)
                 if str(event.get("item_id") or "") in commentary_item_ids:
                     if not reasoning_open:
                         _emit("<think>" + delta)
@@ -410,6 +413,7 @@ class CodexCloudBackend:
             }:
                 delta = str(event.get("delta") or "")
                 if delta:
+                    _notify_activity(on_activity)
                     if not reasoning_open:
                         _emit("<think>" + delta)
                         reasoning_open = True
@@ -434,6 +438,7 @@ class CodexCloudBackend:
                 elif itype == "reasoning":
                     pending_reasoning.append(item)
                 elif itype == "function_call":
+                    _notify_activity(on_activity)
                     call_id = str(item.get("call_id") or "")
                     if pending_reasoning and call_id:
                         self._remember_reasoning(call_id, pending_reasoning)

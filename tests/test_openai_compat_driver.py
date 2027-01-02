@@ -1453,6 +1453,48 @@ def test_chat_streaming_supports_structured_diff_chunks():
     ]
 
 
+def test_chat_streaming_activity_ignores_keepalive_and_empty_chunks():
+    """Keepalive/role-only não conta como atividade; conteúdo real conta."""
+    driver, mock_client = _make_driver()
+    empty_choices = SimpleNamespace(choices=[])
+    role_only = SimpleNamespace(
+        choices=[SimpleNamespace(delta=SimpleNamespace(role="assistant"))]
+    )
+    _setup_stream(
+        mock_client,
+        [
+            empty_choices,
+            role_only,
+            _make_chunk(content=None),
+            _make_chunk(content="Olá"),
+            _make_chunk(reasoning="pensando"),
+            _make_chunk(
+                tool_calls=[
+                    _make_tool_call_delta(
+                        0,
+                        tc_id="call_1",
+                        name="read_file",
+                        arguments='{"path":"x.py"}',
+                    )
+                ]
+            ),
+        ],
+    )
+    activity = []
+    received = []
+
+    text, tool_calls = driver._openai_chat_streaming(
+        [],
+        on_text_chunk=received.append,
+        on_activity=lambda: activity.append(1),
+    )
+
+    assert text == "Olá"
+    assert tool_calls and tool_calls[0]["name"] == "read_file"
+    # Apenas conteúdo, reasoning e delta de tool call contam — não os keepalives.
+    assert len(activity) == 3
+
+
 # ---------------------------------------------------------------------------
 # Testes de streaming com ferramentas e reasoning
 # ---------------------------------------------------------------------------
@@ -3749,6 +3791,32 @@ def test_run_cancel_event_during_semaphore_wait_returns_none_without_leaking_per
 
     # Libera o slot ocupado externamente; nenhum release extra deve ter ocorrido.
     driver._semaphore.release()
+    assert driver._semaphore._value == 1
+
+
+def test_chat_reports_activity_while_waiting_for_semaphore_slot():
+    """Fila de concorrência não é stream parado: espera de slot conta atividade."""
+    driver, mock_client = _make_driver()
+    driver._semaphore = threading.Semaphore(1)
+    driver._semaphore.acquire()
+    _setup_stream(mock_client, [_make_chunk(content="ok")])
+
+    activity: list[int] = []
+    result_holder: dict[str, object] = {}
+
+    def run_in_thread():
+        result_holder["result"] = driver._chat(
+            [], [], on_activity=lambda: activity.append(1)
+        )
+
+    thread = threading.Thread(target=run_in_thread)
+    thread.start()
+    time.sleep(0.25)
+    assert activity, "espera pelo semáforo deve reportar atividade"
+    driver._semaphore.release()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert result_holder["result"][0] == "ok"
     assert driver._semaphore._value == 1
 
 

@@ -2,6 +2,7 @@
 import json
 import hashlib
 import logging
+import math
 import os
 import queue
 import signal
@@ -77,11 +78,13 @@ from quimera.runtime.drivers.openai_compat import (
     APIExecutionError as _APIExecutionError,
     FatalAPIError as _FatalAPIError,
     TransientAPIError as _TransientAPIError,
+    _accepts_keyword,
 )
 
 _logger = logging.getLogger(__name__)
 
 OpenAICompatDriver = None
+DEFAULT_API_CANCEL_GRACE_SECONDS = 2.0
 
 
 _GUI_VARS = frozenset({
@@ -188,23 +191,68 @@ class _ApiRun:
     token: object = field(default_factory=object)
     result: Any = None
     error: BaseException | None = None
+    abandoned: bool = False
     _tool_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _active_tools: int = 0
+    _activity_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _last_activity: float = field(default_factory=time.monotonic, repr=False)
 
     def begin_tool_execution(self) -> bool:
         with self._tool_lock:
-            if self.cancel_event.is_set():
+            if self.cancel_event.is_set() or self.is_abandoned():
                 return False
             self._active_tools += 1
+            self.touch_activity()
             return True
 
     def end_tool_execution(self) -> None:
         with self._tool_lock:
             self._active_tools = max(0, self._active_tools - 1)
+            self.touch_activity()
 
     def has_active_tool_execution(self) -> bool:
         with self._tool_lock:
             return self._active_tools > 0
+
+    def touch_activity(self) -> None:
+        with self._activity_lock:
+            if not self.abandoned:
+                self._last_activity = time.monotonic()
+
+    def last_activity(self) -> float:
+        with self._activity_lock:
+            return self._last_activity
+
+    def mark_abandoned(self) -> bool:
+        """Marca o run como órfão apenas se nenhuma tool estiver em execução.
+
+        A checagem e a marcação ocorrem na mesma fronteira de
+        ``begin_tool_execution`` (``_tool_lock``), impedindo que uma tool
+        comece depois do abandono ou que a rodada seja liberada com uma tool
+        recém-iniciada. Retorna False sem marcar quando há tool ativa.
+        """
+        with self._tool_lock:
+            if self._active_tools > 0:
+                return False
+            with self._activity_lock:
+                if self.abandoned:
+                    return False
+                self.abandoned = True
+                return True
+
+    def is_abandoned(self) -> bool:
+        with self._activity_lock:
+            return self.abandoned
+
+    def set_result(self, result: Any) -> None:
+        with self._activity_lock:
+            if not self.abandoned:
+                self.result = result
+
+    def set_error(self, error: BaseException) -> None:
+        with self._activity_lock:
+            if not self.abandoned:
+                self.error = error
 
 
 class AgentClient:
@@ -217,7 +265,8 @@ class AgentClient:
                  tool_executor=None, error_reporter=None,
                  muted_reporter=None, session_id=None,
                  process_supervisor=None, pause_idle_if=None, workspace=None,
-                 max_execution_seconds=None, mcp_pending_probe=None):
+                 max_execution_seconds=None, mcp_pending_probe=None,
+                 api_cancel_grace_seconds=None):
         """Inicializa uma instância de AgentClient."""
         self.renderer = renderer
         self.error_reporter = error_reporter
@@ -226,6 +275,9 @@ class AgentClient:
         self._metrics_lock = threading.Lock()
         self.idle_timeout = idle_timeout
         self.max_execution_seconds = max_execution_seconds
+        self.api_cancel_grace_seconds = self._normalize_api_cancel_grace_seconds(
+            api_cancel_grace_seconds
+        )
         self._pause_idle_if = pause_idle_if
         self._mcp_pending_probe = mcp_pending_probe
         self._mcp_client_id = f"agent-client:{uuid.uuid4().hex}"
@@ -294,6 +346,18 @@ class AgentClient:
         ):
             return float(configured)
         return float(MAX_WALL_CLOCK_SECONDS)
+
+    @staticmethod
+    def _normalize_api_cancel_grace_seconds(value) -> float:
+        """Valida o prazo de drain de thread API cancelada, com default seguro."""
+        if (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(float(value))
+            and value >= 0
+        ):
+            return float(value)
+        return DEFAULT_API_CANCEL_GRACE_SECONDS
 
     def _show_error(
         self,
@@ -764,6 +828,7 @@ class AgentClient:
             pause_idle_if=self._pause_idle_if,
             workspace=self.workspace,
             mcp_pending_probe=self._mcp_pending_probe,
+            api_cancel_grace_seconds=self.api_cancel_grace_seconds,
         )
         forked.execution_mode = self.execution_mode
         forked.tool_event_callback = self.tool_event_callback
@@ -2353,6 +2418,9 @@ class AgentClient:
 
     def _record_api_tool_call(self, run, name, arguments, tool_call_id=None) -> None:
         """Registra (ou emite, em quiet) uma chamada de tool feita pelo driver."""
+        if run.is_abandoned():
+            return
+        run.touch_activity()
         activity = self._spy_output_presenter.tool_call_activity(
             name,
             arguments,
@@ -2380,6 +2448,9 @@ class AgentClient:
         mesmo ``tool_call_id``; o fim só chega por aqui, em toda visibilidade.
         O ``emit`` registra a telemetria uma vez e aplica a política visual.
         """
+        if run.is_abandoned():
+            return
+        run.touch_activity()
         activity = self._spy_output_presenter.tool_result_activity(tool_result)
         self._notify_run_activity(run.run_activity_callback, activity)
         if not run.silent:
@@ -2418,31 +2489,52 @@ class AgentClient:
             guarded_on_text_chunk = None
             if run.on_text_chunk is not None:
                 def guarded_on_text_chunk(chunk):
-                    if not run.cancel_event.is_set():
-                        run.on_text_chunk(chunk)
+                    if run.is_abandoned() or run.cancel_event.is_set():
+                        return
+                    run.touch_activity()
+                    run.on_text_chunk(chunk)
 
-            run.result = run.driver.run(
-                prompt=run.prompt,
-                tool_executor=executor,
-                agent_name=run.agent,
-                parent_agent=run.from_agent,
-                run_id=run.run_id,
-                quiet=run.quiet,
-                cancel_event=run.cancel_event,
-                on_tool_call=lambda name, arguments, tool_call_id=None: self._record_api_tool_call(
-                    run, name, arguments, tool_call_id=tool_call_id
+            guarded_on_tool_abort = None
+            if self.tool_event_callback is not None:
+                def guarded_on_tool_abort(reason):
+                    if run.is_abandoned():
+                        return
+                    self.tool_event_callback(run.agent, loop_abort=True, reason=reason)
+
+            guarded_progress_callback = None
+            if run.progress_callback is not None:
+                def guarded_progress_callback(message):
+                    if run.is_abandoned() or run.cancel_event.is_set():
+                        return
+                    run.progress_callback(message)
+
+            driver_kwargs: dict[str, Any] = {
+                "prompt": run.prompt,
+                "tool_executor": executor,
+                "agent_name": run.agent,
+                "parent_agent": run.from_agent,
+                "run_id": run.run_id,
+                "quiet": run.quiet,
+                "cancel_event": run.cancel_event,
+                "on_tool_call": lambda name, arguments, tool_call_id=None: (
+                    self._record_api_tool_call(
+                        run, name, arguments, tool_call_id=tool_call_id
+                    )
                 ),
-                on_tool_result=lambda tool_result: self._record_api_tool_result(run, tool_result),
-                on_tool_abort=(
-                    lambda reason: self.tool_event_callback(run.agent, loop_abort=True, reason=reason))
-                if self.tool_event_callback else None,
-                on_text_chunk=guarded_on_text_chunk,
-                progress_callback=run.progress_callback,
-                begin_tool_execution=run.begin_tool_execution,
-                end_tool_execution=run.end_tool_execution,
-            )
+                "on_tool_result": lambda tool_result: self._record_api_tool_result(
+                    run, tool_result
+                ),
+                "on_tool_abort": guarded_on_tool_abort,
+                "on_text_chunk": guarded_on_text_chunk,
+                "progress_callback": guarded_progress_callback,
+                "begin_tool_execution": run.begin_tool_execution,
+                "end_tool_execution": run.end_tool_execution,
+            }
+            if _accepts_keyword(run.driver.run, "on_activity"):
+                driver_kwargs["on_activity"] = run.touch_activity
+            run.set_result(run.driver.run(**driver_kwargs))
         except Exception as exc:
-            run.error = exc
+            run.set_error(exc)
         finally:
             if executor is not None:
                 bind_approval_scope = getattr(
@@ -2461,17 +2553,100 @@ class AgentClient:
                     bind_cancel_event(previous_cancel_event)
             self._unregister_api_run(run.token)
 
+    def _abandon_api_run(self, run, *, reason: str) -> bool:
+        """Marca o run como órfão, invalida o driver e libera o token do primário.
+
+        Retorna False (sem alterar o run) quando uma tool começou na janela
+        entre a checagem do chamador e a marcação; o chamador deve continuar
+        aguardando o fim dessa tool.
+        """
+        if not run.mark_abandoned():
+            return False
+        self.invalidate_api_driver(run.agent)
+        if not self._can_abandon_cancelled_api_run:
+            # Thread órfã do client primário não pode prender has_active_work()
+            # indefinidamente; forks preservam o token até o drain terminar.
+            self._unregister_api_run(run.token)
+        _logger.warning(
+            "thread órfã do driver API abandonada agent=%s reason=%s",
+            run.agent,
+            reason,
+        )
+        return True
+
+    def _record_api_abandon_failure(
+        self,
+        run,
+        *,
+        timeout_kind: str | None,
+        max_execution_seconds: float,
+        idle_timeout: float | None,
+        api_started: float,
+    ) -> None:
+        if self._cancel_event.is_set() and not run.cancel_event.is_set():
+            # O driver pode concluir antes do próximo tick do watcher; nesse
+            # caso o cancelamento do client ainda precisa vencer o resultado.
+            run.cancel_event.set()
+
+        if timeout_kind == "wall_timeout":
+            self._record_run_failure(
+                "wall_timeout",
+                f"wall-clock timeout após {max_execution_seconds:g}s em driver API",
+                agent=run.agent,
+                started_at=api_started,
+            )
+        elif timeout_kind == "idle_timeout":
+            seconds = idle_timeout if idle_timeout is not None else 0.0
+            self._record_run_failure(
+                "idle_timeout",
+                f"idle timeout após {seconds:g}s sem atividade em driver API",
+                agent=run.agent,
+                started_at=api_started,
+            )
+        else:
+            self._record_run_failure(
+                "cancelled",
+                "execução cancelada",
+                agent=run.agent,
+                started_at=api_started,
+            )
+
     def _wait_for_api_driver(self, thread, run, *, connection, api_started) -> bool:
-        """Acompanha a thread do driver bombeando input de tools, cancelamento e wall-clock.
+        """Acompanha a thread do driver com liveness real, cancelamento e timeout.
 
         Devolve False quando a execução foi abandonada (cancelada sem tool em
         curso) ou expirou; nesses casos a falha já foi registrada.
         """
         executor = run.tool_executor
         max_execution_seconds = self._effective_max_execution_seconds()
+        configured_idle = self.idle_timeout
+        idle_timeout = (
+            float(configured_idle)
+            if (
+                isinstance(configured_idle, (int, float))
+                and not isinstance(configured_idle, bool)
+                and configured_idle > 0
+            )
+            else None
+        )
+        grace_seconds = self.api_cancel_grace_seconds
         _api_start = time.time()
         cancellation_announced = False
-        timed_out = False
+        timeout_kind: str | None = None
+        abandon_deadline: float | None = None
+        poll_interval = 0.25
+        if idle_timeout is not None:
+            poll_interval = min(poll_interval, max(0.01, idle_timeout / 2.0))
+
+        def _record_abandon_failure() -> None:
+            self._record_api_abandon_failure(
+                run,
+                timeout_kind=timeout_kind,
+                max_execution_seconds=max_execution_seconds,
+                idle_timeout=idle_timeout,
+                api_started=api_started,
+            )
+
         while thread.is_alive():
             if executor is not None:
                 process_input = getattr(
@@ -2484,54 +2659,104 @@ class AgentClient:
             if self._cancel_event.is_set() and not run.cancel_event.is_set():
                 run.cancel_event.set()
             if run.cancel_event.is_set():
-                if not timed_out:
+                now = time.monotonic()
+                if timeout_kind is None:
                     self._user_cancelled = True
                     if not cancellation_announced:
                         self._show_cancelled_once()
                         cancellation_announced = True
-                    if (
-                        self._can_abandon_cancelled_api_run
-                        and not run.has_active_tool_execution()
-                    ):
-                        # Forks de chat têm ToolExecutor próprio. Enquanto
-                        # nenhuma tool cruzou a fronteira de execução, a
-                        # thread pode drenar o transporte em background sem
-                        # afetar o próximo turno.
-                        self.invalidate_api_driver(run.agent)
-                        self._record_run_failure(
-                            "cancelled", "execução cancelada",
-                            agent=run.agent, started_at=api_started,
-                        )
-                        return False
-                # Wall-clock timeout mantém o contrato conservador: nesse
-                # caso, no client primário ou com tool já iniciada, aguardamos
-                # a thread realmente encerrar antes de liberar a rodada.
-                thread.join(timeout=0.1)
+                if not run.has_active_tool_execution():
+                    if self._can_abandon_cancelled_api_run:
+                        if thread.is_alive():
+                            if self._abandon_api_run(
+                                run,
+                                reason=timeout_kind or "cancelled",
+                            ):
+                                _record_abandon_failure()
+                                return False
+                            abandon_deadline = None
+                    else:
+                        if abandon_deadline is None:
+                            abandon_deadline = now + grace_seconds
+                        if now >= abandon_deadline and thread.is_alive():
+                            if self._abandon_api_run(
+                                run,
+                                reason=timeout_kind or "cancelled",
+                            ):
+                                _record_abandon_failure()
+                                return False
+                            abandon_deadline = None
+                else:
+                    abandon_deadline = None
+                if thread.is_alive():
+                    wait_slice = 0.1
+                    if abandon_deadline is not None:
+                        remaining = abandon_deadline - time.monotonic()
+                        wait_slice = max(0.01, min(wait_slice, remaining))
+                    thread.join(timeout=wait_slice)
                 continue
-            time.sleep(0.25)
+
+            time.sleep(poll_interval)
             _api_elapsed = time.time() - _api_start
             if run.progress_callback:
                 run.progress_callback(
                     f"aguardando resposta da API ({connection.model})... {int(_api_elapsed)}s"
                 )
 
-            if _api_elapsed > max_execution_seconds and not timed_out:
-                timed_out = True
+            if (
+                thread.is_alive()
+                and _api_elapsed > max_execution_seconds
+                and timeout_kind is None
+            ):
+                timeout_kind = "wall_timeout"
                 run.cancel_event.set()
                 self._show_error(
                     "[erro] wall-clock timeout after "
                     f"{max_execution_seconds:g}s em driver API"
                 )
-                # Não libere o client enquanto o driver ainda usa executor,
-                # approval callbacks e semáforo do backend. O timeout do
-                # transporte limita a espera pelo encerramento cooperativo.
+                # O timeout do transporte limita o encerramento cooperativo;
+                # sem tool ativa, a política de órfão libera a rodada após o grace.
                 continue
 
-        if timed_out:
+            if (
+                thread.is_alive()
+                and idle_timeout is not None
+                and timeout_kind is None
+                and not run.has_active_tool_execution()
+            ):
+                pause_idle = False
+                try:
+                    pause_callback = self.pause_idle_if
+                    if callable(pause_callback):
+                        pause_idle = bool(pause_callback())
+                except Exception:
+                    _logger.exception("pause_idle_if callback failed")
+                if pause_idle:
+                    run.touch_activity()
+                elif time.monotonic() - run.last_activity() > idle_timeout:
+                    timeout_kind = "idle_timeout"
+                    run.cancel_event.set()
+                    self._show_error(
+                        "[erro] idle timeout after "
+                        f"{idle_timeout:g}s sem atividade em driver API"
+                    )
+                    continue
+
+        if timeout_kind == "wall_timeout":
             self._record_run_failure(
                 "wall_timeout",
                 f"wall-clock timeout após {max_execution_seconds:g}s em driver API",
-                agent=run.agent, started_at=api_started,
+                agent=run.agent,
+                started_at=api_started,
+            )
+            return False
+        if timeout_kind == "idle_timeout":
+            seconds = idle_timeout if idle_timeout is not None else 0.0
+            self._record_run_failure(
+                "idle_timeout",
+                f"idle timeout após {seconds:g}s sem atividade em driver API",
+                agent=run.agent,
+                started_at=api_started,
             )
             return False
         return True

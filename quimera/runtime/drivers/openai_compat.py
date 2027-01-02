@@ -8,6 +8,7 @@ A exibição da resposta final segue o pipeline normal do app (show_message).
 from __future__ import annotations
 
 import concurrent.futures
+import inspect
 import json
 import hashlib
 import logging
@@ -17,7 +18,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from ...domain.agent_run_scope import run_in_current_context
 from ...agent_identity import normalize_agent_name
@@ -86,6 +87,58 @@ except ImportError:
     _OAIConnectionError = Exception  # type: ignore[assignment,misc]
     _OAITimeoutError = Exception  # type: ignore[assignment,misc]
     _OAIStatusError = Exception  # type: ignore[assignment,misc]
+
+
+def _accepts_keyword(func: Callable[..., Any], keyword: str) -> bool:
+    """Indica se o callable aceita o keyword (inclusive via ``**kwargs``)."""
+    try:
+        parameters = inspect.signature(func).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    for parameter in parameters:
+        if parameter.kind is inspect.Parameter.VAR_KEYWORD:
+            return True
+        if parameter.name == keyword and parameter.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ):
+            return True
+    return False
+
+
+def _call_with_optional_activity(
+    func: Callable[..., Any],
+    *args: Any,
+    on_activity: Any = None,
+    **kwargs: Any,
+) -> Any:
+    """Chama ``func`` passando ``on_activity`` só quando há atividade e suporte."""
+    if on_activity is not None and _accepts_keyword(func, "on_activity"):
+        kwargs["on_activity"] = on_activity
+    return func(*args, **kwargs)
+
+
+def _notify_activity(callback: Any) -> None:
+    """Notifica atividade real de stream sem deixar telemetria derrubar o driver."""
+    if callback is None:
+        return
+    try:
+        callback()
+    except Exception:
+        _logger.warning("on_activity callback failed", exc_info=True)
+
+
+def _tool_call_deltas_have_content(tool_call_deltas: Any) -> bool:
+    """Diz se algum delta de tool call carrega id/nome/argumentos reais."""
+    for tc_delta in tool_call_deltas or []:
+        if getattr(tc_delta, "id", None):
+            return True
+        function = getattr(tc_delta, "function", None)
+        if function is not None and (
+            getattr(function, "name", None) or getattr(function, "arguments", None)
+        ):
+            return True
+    return False
 
 
 class TransientAPIError(Exception):
@@ -324,20 +377,26 @@ class _BackendSemaphore(threading.Semaphore):
 _SEMAPHORE_POLL_INTERVAL = 0.1
 
 
-def _acquire_semaphore_cancelable(semaphore: threading.Semaphore, cancel_event) -> bool:
+def _acquire_semaphore_cancelable(
+    semaphore: threading.Semaphore, cancel_event, on_wait=None,
+) -> bool:
     """Adquire `semaphore` com espera cancelável via polling.
 
     Usa `acquire(timeout=...)` em vez de bloquear indefinidamente, permitindo
     checar `cancel_event` periodicamente sem busy-wait. Retorna True se o
     semáforo foi adquirido (chamador deve liberar exatamente uma vez) ou
     False se `cancel_event` foi sinalizado antes de um slot ficar disponível
-    (nenhuma aquisição pendente nesse caso).
+    (nenhuma aquisição pendente nesse caso). ``on_wait`` é chamado a cada
+    rodada de espera para que a fila de concorrência não seja confundida com
+    stream parado pelo idle timeout.
     """
     while True:
         if semaphore.acquire(timeout=_SEMAPHORE_POLL_INTERVAL):
             return True
         if cancel_event is not None and cancel_event.is_set():
             return False
+        if on_wait is not None:
+            _notify_activity(on_wait)
 
 
 def _normalize_max_connections(max_connections: int) -> int:
@@ -929,6 +988,7 @@ class ToolCallingDriver:
         on_tool_result=None,
         on_tool_abort=None,
         on_text_chunk=None,
+        on_activity=None,
         progress_callback=None,
         quiet=False,
         cancel_event=None,
@@ -1083,9 +1143,11 @@ class ToolCallingDriver:
                             on_tool_abort("context_window")
                         return "Falha: o contexto essencial da requisição excede a janela configurada do modelo."
                     try:
-                        response_text, tool_calls = self._chat(
+                        response_text, tool_calls = _call_with_optional_activity(
+                            self._chat,
                             request_messages,
                             request_tools,
+                            on_activity=on_activity,
                             cancel_event=cancel_event,
                             on_text_chunk=on_text_chunk,
                         )
@@ -1120,6 +1182,9 @@ class ToolCallingDriver:
                                 retry_after=retry_after,
                             ) from exc
                         return None
+
+                    if response_text or tool_calls:
+                        _notify_activity(on_activity)
 
                     # Não envia blocos de raciocínio ao usuário nem os reinsere
                     # no histórico intermediário do loop de tools.
@@ -1184,6 +1249,7 @@ class ToolCallingDriver:
                     )
                     if tool_results is None:
                         return None
+                    _notify_activity(on_activity)
 
                     # Registra fatos do resultado antes de serializar o payload.
                     # O manager mantém somente metadados limitados, nunca a saída integral.
@@ -1282,18 +1348,23 @@ class ToolCallingDriver:
         tools: list[dict],
         cancel_event=None,
         on_text_chunk=None,
+        on_activity=None,
     ) -> tuple[str, list[dict]]:
         """Executa um request ao backend respeitando limite e cancelamento."""
-        if not _acquire_semaphore_cancelable(self._semaphore, cancel_event):
+        if not _acquire_semaphore_cancelable(
+            self._semaphore, cancel_event, on_wait=on_activity,
+        ):
             return "", []
         try:
             if cancel_event is not None and cancel_event.is_set():
                 return "", []
-            return self._chat_streaming(
+            return _call_with_optional_activity(
+                self._chat_streaming,
                 messages,
                 tools=tools,
                 cancel_event=cancel_event,
                 on_text_chunk=on_text_chunk,
+                on_activity=on_activity,
             )
         finally:
             self._semaphore.release()
@@ -1407,12 +1478,14 @@ class OpenAICompatDriver(ToolCallingDriver):
         tools: list[dict] | None = None,
         cancel_event=None,
         on_text_chunk=None,
+        on_activity=None,
     ) -> tuple[str, list[dict]]:
         return self._openai_chat_streaming(
             messages,
             tools=tools,
             cancel_event=cancel_event,
             on_text_chunk=on_text_chunk,
+            on_activity=on_activity,
         )
 
     def _openai_chat_streaming(
@@ -1422,6 +1495,7 @@ class OpenAICompatDriver(ToolCallingDriver):
         tools: list[dict] | None = None,
         cancel_event=None,
         on_text_chunk=None,
+        on_activity=None,
     ) -> tuple[str, list[dict]]:
         """
         Executa chat completions em streaming, com ou sem ferramentas.
@@ -1464,6 +1538,14 @@ class OpenAICompatDriver(ToolCallingDriver):
                 )
                 diff = normalize_stream_diff(getattr(delta, "diff", None))
                 tool_call_deltas = getattr(delta, "tool_calls", None) or []
+
+                if (
+                    reasoning
+                    or content
+                    or diff
+                    or _tool_call_deltas_have_content(tool_call_deltas)
+                ):
+                    _notify_activity(on_activity)
 
                 if reasoning:
                     if on_text_chunk is not None:

@@ -264,6 +264,11 @@ class TestDriverDeferral:
         assert "get_host_memory" in second_hop
         assert TOOL_SEARCH_TOOL_NAME in second_hop
 
+    def test_scripted_driver_tolera_on_activity_ausente_no_transporte(self):
+        driver = _ScriptedDriver([("pronto", [])])
+
+        assert driver.run(_prompt(), on_activity=lambda: None) == "pronto"
+
     def test_deferral_off_envia_catalogo_completo(self, tmp_path):
         executor = _make_real_executor(tmp_path)
         executor.config.tool_deferral = "off"

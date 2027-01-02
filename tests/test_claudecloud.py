@@ -359,6 +359,38 @@ def test_messages_turn_streams_text():
     driver.close()
 
 
+def test_messages_turn_reports_activity_only_for_real_content():
+    events = [
+        {"type": "message_start", "message": {"id": "msg-1"}},
+        {"type": "content_block_start", "index": 0,
+         "content_block": {"type": "text"}},
+        {"type": "content_block_delta", "index": 0,
+         "delta": {"type": "text_delta", "text": ""}},
+        {"type": "content_block_delta", "index": 0,
+         "delta": {"type": "text_delta", "text": "Olá"}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"}},
+        {"type": "message_stop"},
+    ]
+
+    def handler(request):
+        return httpx.Response(200, text=_sse(events),
+                              headers={"content-type": "text/event-stream"})
+
+    driver = _make_driver(handler)
+    activity: list[int] = []
+
+    text, tool_calls = driver._messages_turn(
+        [{"role": "user", "content": "oi"}], [],
+        on_activity=lambda: activity.append(1),
+    )
+
+    assert text == "Olá"
+    assert tool_calls == []
+    assert len(activity) == 1
+    driver.close()
+
+
 def test_chat_forwards_tools_keyword_to_messages_turn():
     """Regressão: a base chama _chat_streaming(messages, tools=...) por keyword."""
     events = [
