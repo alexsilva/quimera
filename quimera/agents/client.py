@@ -2293,11 +2293,12 @@ class AgentClient:
                 if not self._wait_for_api_driver(t, run, connection=connection, api_started=api_started):
                     return None
 
-                if run.cancel_event.is_set():
-                    # O próprio driver pode concluir imediatamente após
-                    # sinalizar o evento, sem permanecer vivo tempo suficiente
-                    # para o loop acima observar o cancelamento. Normalize o
-                    # estado público do client também nesse caminho rápido.
+                if run.cancel_event.is_set() or self._cancel_event.is_set():
+                    # O próprio driver pode concluir imediatamente após o
+                    # cancelamento do client, sem permanecer vivo tempo
+                    # suficiente para o loop acima propagar o evento. Normalize
+                    # o estado público do client também nesse caminho rápido.
+                    run.cancel_event.set()
                     self._user_cancelled = True
                     self._show_cancelled_once()
                     self.invalidate_api_driver(agent)

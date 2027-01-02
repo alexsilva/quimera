@@ -501,7 +501,12 @@ class DelegateTools(ToolBase):
                 raise ValueError("task_id deve ser inteiro positivo")
             if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 0:
                 raise ValueError("step_index deve ser inteiro não negativo")
-            result = TaskRepository(self._get_db_path()).rate_delegation_step(
+            if isinstance(rating, bool) or not isinstance(rating, int) or not 1 <= rating <= 5:
+                raise ValueError("rating deve ser um inteiro entre 1 e 5")
+            db_path = self._get_db_path()
+            if not db_path:
+                raise ValueError("workspace sem banco de tasks")
+            result = TaskRepository(db_path).rate_delegation_step(
                 task_id, step_index, evaluator, rating
             )
             return ToolResult(ok=True, tool_name=call.name,
