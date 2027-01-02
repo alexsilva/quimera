@@ -209,6 +209,7 @@ def test_schema_names_match_registered_tools():
         "write_todos",
         "list_todos",
         "list_agents",
+        "rate_delegation",
         "ask_user",
         "update_shared_state",
         "search_tools",

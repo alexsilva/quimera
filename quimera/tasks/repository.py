@@ -189,9 +189,98 @@ class TaskRepository:
             "CREATE INDEX IF NOT EXISTS idx_task_dependencies_parent "
             "ON task_dependencies(depends_on_task_id)"
         )
+        cur.execute("""CREATE TABLE IF NOT EXISTS delegation_steps (
+            task_id INTEGER NOT NULL, step_index INTEGER NOT NULL,
+            requested_agent TEXT NOT NULL, executed_by TEXT NOT NULL,
+            task_type TEXT NOT NULL, result TEXT, created_at DATETIME NOT NULL,
+            PRIMARY KEY(task_id, step_index),
+            FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE)""")
+        cur.execute("""CREATE TABLE IF NOT EXISTS agent_ratings (
+            task_id INTEGER NOT NULL, step_index INTEGER NOT NULL,
+            evaluator TEXT NOT NULL, executor TEXT NOT NULL, task_type TEXT NOT NULL,
+            contribution TEXT NOT NULL DEFAULT 'execution',
+            rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+            created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
+            PRIMARY KEY(task_id, step_index, contribution),
+            FOREIGN KEY(task_id, step_index)
+                REFERENCES delegation_steps(task_id, step_index) ON DELETE CASCADE)""")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_agent_ratings_executor_type "
+                    "ON agent_ratings(executor, task_type, contribution)")
         ensure_workflow_schema(conn)
         conn.commit()
         conn.close()
+
+    def record_delegation_steps(self, task_id: int, steps: list[dict]) -> None:
+        """Persiste o executor efetivo de cada etapa bem-sucedida."""
+        now = self._now()
+        with self.transaction() as conn:
+            task = conn.execute("SELECT task_type FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if task is None:
+                raise ValueError(f"task {task_id} não existe")
+            for step in steps:
+                conn.execute("""INSERT INTO delegation_steps
+                    (task_id, step_index, requested_agent, executed_by, task_type, result, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(task_id, step_index) DO UPDATE SET
+                    requested_agent=excluded.requested_agent, executed_by=excluded.executed_by,
+                    task_type=excluded.task_type, result=excluded.result""",
+                    (task_id, int(step["step_index"]), str(step["requested_agent"]),
+                     str(step["executed_by"]),
+                     str(getattr(step.get("task_type"), "value", step.get("task_type") or task[0])),
+                     step.get("result"), now))
+
+    def rate_delegation_step(self, task_id: int, step_index: int, evaluator: str, rating: int) -> dict:
+        """Registra/corrige a avaliação do delegador para uma etapa."""
+        if isinstance(rating, bool) or not isinstance(rating, int) or not 1 <= rating <= 5:
+            raise ValueError("rating deve ser um inteiro entre 1 e 5")
+        now = self._now()
+        with self.transaction() as conn:
+            task = conn.execute("SELECT status, requested_by FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if task is None:
+                raise ValueError(f"task {task_id} não existe")
+            if task[0] != TaskStatus.COMPLETED:
+                raise ValueError("somente delegações concluídas podem ser avaliadas")
+            if not task[1] or task[1] != evaluator:
+                raise PermissionError("somente o agente que delegou pode avaliar esta task")
+            step = conn.execute("SELECT executed_by, task_type FROM delegation_steps WHERE task_id=? AND step_index=?",
+                                (task_id, step_index)).fetchone()
+            if step is None:
+                raise ValueError("etapa não encontrada ou sem execução bem-sucedida")
+            conn.execute("""INSERT INTO agent_ratings
+                (task_id, step_index, evaluator, executor, task_type, contribution, rating, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 'execution', ?, ?, ?)
+                ON CONFLICT(task_id, step_index, contribution) DO UPDATE SET
+                evaluator=excluded.evaluator, executor=excluded.executor, task_type=excluded.task_type,
+                rating=excluded.rating, updated_at=excluded.updated_at""",
+                (task_id, step_index, evaluator, step[0], step[1], rating, now, now))
+        return {"task_id": task_id, "step_index": step_index, "executor": step[0],
+                "task_type": step[1], "rating": rating, "evaluator": evaluator}
+
+    def get_agent_ratings(self, executor: str) -> dict:
+        """Agrega avaliações gerais e por tipo de tarefa para um executor."""
+        conn = self._conn()
+        try:
+            overall = conn.execute("""SELECT AVG(rating), COUNT(*)
+                FROM agent_ratings WHERE executor=?""", (executor,)).fetchone()
+            rows = conn.execute("""SELECT task_type, AVG(rating), COUNT(*)
+                FROM agent_ratings WHERE executor=? GROUP BY task_type
+                ORDER BY task_type""", (executor,)).fetchall()
+        finally:
+            conn.close()
+        if not overall or not overall[1]:
+            return {}
+        result = {
+            "overall": {
+                "average": round(float(overall[0]), 2),
+                "count": int(overall[1]),
+            }
+        }
+        for row in rows:
+            result[row[0]] = {
+                "average": round(float(row[1]), 2),
+                "count": int(row[2]),
+            }
+        return result
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:

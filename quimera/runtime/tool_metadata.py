@@ -321,6 +321,12 @@ TOOL_METADATA: dict[str, ToolMetadata] = {
     ),
 
     # Agents/interactions/state.
+    "rate_delegation": _meta(
+        ToolRisk.WRITE,
+        mutates=True,
+        capabilities=("delegate", "task_db"),
+        http_profiles=_AGENT,
+    ),
     "list_agents": _meta(
         ToolRisk.READ,
         parallel_safe=True,

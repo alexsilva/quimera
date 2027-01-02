@@ -24,9 +24,9 @@ DEFERRAL_STATE_KEY = "quimera_deferral_enabled"
 # Override por conexão MCP enviado no prelude autenticado ("on"/"off").
 DEFERRAL_OVERRIDE_STATE_KEY = "quimera_tool_deferral"
 
-# Conjunto essencial sempre exposto com schema completo. Cobre o ciclo básico
-# ler/buscar/editar/executar/perguntar; todo o resto é descoberto via
-# search_tools (tools de task, job, git, browser, host, web, memória...).
+# Conjunto essencial sempre exposto com schema completo. Inclui o ciclo básico
+# de trabalho no workspace e o núcleo de orquestração multiagente do harness.
+# As demais tools são descobertas via search_tools.
 ESSENTIAL_TOOLS = frozenset({
     "read_file",
     "list_files",
@@ -36,6 +36,9 @@ ESSENTIAL_TOOLS = frozenset({
     "apply_patch",
     "run_shell",
     "ask_user",
+    "list_agents",
+    "delegate_task",
+    "rate_delegation",
 })
 
 TOOL_SEARCH_DEFAULT_RESULTS = 5

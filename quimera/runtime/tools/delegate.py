@@ -22,6 +22,8 @@ from ..errors import DelegationDispatchError
 from ..models import ToolCall, ToolResult, TrajectoryEvent
 from ..policy import ToolPolicyError
 from ...prompt_kinds import PromptKind
+from ...tasks.repository import TaskRepository
+from ...tasks.planning import classify_task_type
 from ...tasks.api import (
     add_job,
     cancel_task,
@@ -37,7 +39,7 @@ from .base import ToolBase, ValidatableTool
 
 logger = logging.getLogger(__name__)
 
-_DELEGATE_TOOL_NAMES = ["delegate_task", "list_agents"]
+_DELEGATE_TOOL_NAMES = ["delegate_task", "list_agents", "rate_delegation"]
 _DELEGATE_ROLES = frozenset({"planner", "executor", "reviewer", "verifier", "synthesizer"})
 _DELEGATE_TIMEOUT_CANCEL_JOIN_SECONDS = 2.0
 
@@ -399,18 +401,10 @@ class DelegateTools(ToolBase):
             if model:
                 descriptor["model"] = model
 
-            routing_aliases = {
-                "code_editing": "code_edit",
-                "general_coding": "general",
-                "tool_use": None,
-            }
-            best_for: list[str] = []
-            for item in [*profile.preferred_task_types, *profile.capabilities]:
-                normalized = routing_aliases.get(item, item)
-                if normalized and normalized not in best_for:
-                    best_for.append(normalized)
-            if best_for:
-                descriptor["best_for"] = best_for
+            if profile.capabilities:
+                descriptor["capabilities"] = list(profile.capabilities)
+            if profile.preferred_task_types:
+                descriptor["preferred_task_types"] = list(profile.preferred_task_types)
 
             descriptor["tier"] = profile.base_tier
             descriptor["tools"] = (
@@ -418,6 +412,15 @@ class DelegateTools(ToolBase):
             )
             if profile.supports_long_context:
                 descriptor["long_context"] = True
+
+        db_path = self._get_db_path()
+        if db_path:
+            try:
+                best_for = TaskRepository(db_path).get_agent_ratings(agent_name)
+                if best_for:
+                    descriptor["best_for"] = best_for
+            except Exception as exc:
+                logger.warning("list_agents: falha ao consultar avaliações de %s: %s", agent_name, exc)
 
         stats_provider = self._agent_stats_provider
         if callable(stats_provider):
@@ -483,6 +486,32 @@ class DelegateTools(ToolBase):
                 availability["reason"] = reason.strip()
             result[name] = availability
         return result
+
+    def rate_delegation(self, call: ToolCall) -> ToolResult:
+        """Registra avaliação explícita do executor pelo agente delegador."""
+        ctx = TrustedToolExecutionContext.from_trusted_metadata(call.metadata)
+        evaluator = (ctx.agent_name or "").strip().lower().lstrip("/")
+        if not evaluator:
+            return ToolResult(ok=False, tool_name=call.name,
+                              error="contexto confiável não identifica o agente avaliador")
+        try:
+            task_id = call.arguments.get("task_id")
+            step_index = call.arguments.get("step_index", 0)
+            rating = call.arguments.get("rating")
+            if isinstance(task_id, bool) or not isinstance(task_id, int) or task_id <= 0:
+                raise ValueError("task_id deve ser inteiro positivo")
+            if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 0:
+                raise ValueError("step_index deve ser inteiro não negativo")
+            result = TaskRepository(self._get_db_path()).rate_delegation_step(
+                task_id, step_index, evaluator, rating
+            )
+            return ToolResult(ok=True, tool_name=call.name,
+                              content=json.dumps(result, ensure_ascii=False))
+        except (ValueError, PermissionError, TypeError) as exc:
+            return ToolResult(ok=False, tool_name=call.name, error=str(exc))
+        except Exception as exc:
+            logger.exception("rate_delegation failed")
+            return ToolResult(ok=False, tool_name=call.name, error=f"falha ao registrar avaliação: {exc}")
 
     def list_agents(self, call: ToolCall) -> ToolResult:
         """Lista membros do pool; suspensos incluem available=false, retry_after_s e reason.
@@ -563,18 +592,23 @@ class DelegateTools(ToolBase):
         return "mcp_http" if self._get_transport(call) == "http_mcp" else "delegate"
 
     def _insert_tracking_task(
-        self, job_id: int, steps: list[dict], db_path: str,
+        self, job_id: int, steps: list[dict], db_path: str, call: ToolCall,
     ) -> tuple[int, dict]:
         """Cria a task de acompanhamento e ativa o job; levanta exceção em falha."""
         step_one = steps[0]
         body = json.dumps(steps, ensure_ascii=False)
+        trusted_caller = TrustedToolExecutionContext.from_trusted_metadata(call.metadata).agent_name
+        trusted_caller = trusted_caller.strip().lower().lstrip("/") if trusted_caller else None
         task_id = create_task(
             job_id,
             step_one["request"][:120],
+            task_type=classify_task_type(step_one["request"]),
             body=body,
             assigned_to=step_one["target_agent"],
             origin="delegate",
             status="in_progress",
+            created_by=step_one.get("source_agent") or None,
+            requested_by=trusted_caller,
             db_path=db_path,
         )
         update_job_status(job_id, "active", db_path=db_path)
@@ -597,6 +631,14 @@ class DelegateTools(ToolBase):
         fallback, o recibo de fallback vai para as notes e assigned_to passa a
         refletir o agente que de fato executou.
         """
+        execution_steps = (
+            result.data.get("execution_receipt") if isinstance(result.data, dict) else None
+        )
+        if isinstance(execution_steps, list) and execution_steps:
+            try:
+                TaskRepository(str(db_path)).record_delegation_steps(task_id, execution_steps)
+            except Exception as exc:  # tracking must not break the delegated result
+                logger.warning("delegate tracking: failed to persist step receipts for %s: %s", task_id, exc)
         receipt = (
             result.data.get("failure_receipt")
             if isinstance(result.data, dict)
@@ -762,7 +804,7 @@ class DelegateTools(ToolBase):
             return ToolResult(ok=False, tool_name=call.name, error=f"Failed to create job: {exc}")
 
         try:
-            task_id, job_snapshot = self._insert_tracking_task(job_id, steps, db_path)
+            task_id, job_snapshot = self._insert_tracking_task(job_id, steps, db_path, call)
         except Exception as exc:
             return ToolResult(ok=False, tool_name=call.name, error=f"Failed to create task: {exc}")
 
@@ -1189,6 +1231,7 @@ class DelegateTools(ToolBase):
         tool_name = "delegate_task"
         step_outputs: list[str] = []
         successes: list[tuple[int, dict, str | None, list[dict]]] = []
+        execution_steps: list[dict] = []
 
         def _with_fallback_receipt(result: ToolResult) -> ToolResult:
             # Todo retorno terminal carrega os sucessos-via-fallback já obtidos,
@@ -1197,6 +1240,7 @@ class DelegateTools(ToolBase):
             receipt = DelegateTools._build_fallback_receipt(successes)
             if receipt is not None:
                 result.data["fallback_receipt"] = receipt
+            result.data["execution_receipt"] = list(execution_steps)
             return result
 
         try:
@@ -1258,6 +1302,13 @@ class DelegateTools(ToolBase):
                     return _with_fallback_receipt(result)
 
                 successes.append((step_index, step, selected_agent, attempts))
+                execution_steps.append({
+                    "step_index": step_index,
+                    "requested_agent": step["target_agent"],
+                    "executed_by": selected_agent or step["target_agent"],
+                    "task_type": classify_task_type(step["request"]),
+                    "result": step_result,
+                })
                 if len(steps) == 1:
                     step_outputs.append(step_result)
                 else:
@@ -1439,6 +1490,13 @@ class DelegateTools(ToolBase):
             )
             if fallback_receipt is not None:
                 failed_result.data["fallback_receipt"] = fallback_receipt
+            failed_result.data["execution_receipt"] = [
+                {"step_index": i, "requested_agent": steps[i]["target_agent"],
+                 "executed_by": selected or steps[i]["target_agent"],
+                 "task_type": classify_task_type(steps[i]["request"]), "result": output}
+                for i, (selected, output, err, _attempts) in enumerate(result_snapshot)
+                if output is not None and err is None
+            ]
             return failed_result
 
         step_outputs: list[str] = []
@@ -1457,6 +1515,13 @@ class DelegateTools(ToolBase):
         fallback_receipt = DelegateTools._build_fallback_receipt(successes)
         if fallback_receipt is not None:
             result.data["fallback_receipt"] = fallback_receipt
+        result.data["execution_receipt"] = [
+            {"step_index": i, "requested_agent": steps[i]["target_agent"],
+             "executed_by": selected or steps[i]["target_agent"],
+             "task_type": classify_task_type(steps[i]["request"]), "result": output}
+            for i, (selected, output, _err, _attempts) in enumerate(result_snapshot)
+            if output is not None
+        ]
         return result
 
     def _execute_tracked_sync(
@@ -1486,7 +1551,7 @@ class DelegateTools(ToolBase):
                     created_by=self._tracking_created_by(call),
                     db_path=db_path,
                 )
-                task_id, _snapshot = self._insert_tracking_task(job_id, steps, db_path)
+                task_id, _snapshot = self._insert_tracking_task(job_id, steps, db_path, call)
                 tracking = (job_id, task_id)
                 entry = _register_active_delegation(
                     task_id,
@@ -2022,6 +2087,17 @@ class DelegateToolsValidator(ValidatableTool):
                     step.get("access_list"),
                     f"delegate_task.steps[{i}].access_list",
                 )
+
+    def _validate_rate_delegation(self, call: ToolCall) -> None:
+        task_id = call.arguments.get("task_id")
+        step_index = call.arguments.get("step_index", 0)
+        rating = call.arguments.get("rating")
+        if isinstance(task_id, bool) or not isinstance(task_id, int) or task_id <= 0:
+            raise ToolPolicyError("rate_delegation requer 'task_id' inteiro positivo")
+        if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 0:
+            raise ToolPolicyError("rate_delegation.step_index deve ser inteiro não negativo")
+        if isinstance(rating, bool) or not isinstance(rating, int) or not 1 <= rating <= 5:
+            raise ToolPolicyError("rate_delegation.rating deve ser inteiro entre 1 e 5")
 
     def _validate_list_agents(self, call: ToolCall) -> None:
         """list_agents não requer argumentos — sempre válida."""

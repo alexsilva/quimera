@@ -45,10 +45,11 @@ class TestBuildExposedSchemas:
         names = _schema_names(exposed)
 
         assert set(names) == ESSENTIAL_TOOLS | {TOOL_SEARCH_TOOL_NAME}
+        assert {"list_agents", "delegate_task", "rate_delegation"} <= set(names)
         search = exposed[-1]
         assert search["function"]["name"] == TOOL_SEARCH_TOOL_NAME
         # O catálogo das diferidas viaja na descrição do search_tools.
-        assert "delegate_task" in search["function"]["description"]
+        assert "create_workflow" in search["function"]["description"]
         assert "get_host_memory" in search["function"]["description"]
 
     def test_habilitadas_entram_na_visao_e_saem_do_catalogo(self):
@@ -89,8 +90,8 @@ class TestMatchDeferredSchemas:
         outcome = match_deferred_schemas(
             list(TOOL_SCHEMAS), names=["delegate_task", "read_file", "nao_existe"]
         )
-        assert outcome["enabled"] == ["delegate_task"]
-        assert outcome["already_available"] == ["read_file"]
+        assert outcome["enabled"] == []
+        assert outcome["already_available"] == ["delegate_task", "read_file"]
         assert outcome["unknown"] == ["nao_existe"]
         assert {s["function"]["name"] for s in outcome["matched"]} == {
             "delegate_task",

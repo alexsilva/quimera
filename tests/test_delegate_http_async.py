@@ -534,8 +534,8 @@ class TestListAgents:
             "codex",
             "opencode-big-pickle",
         ]
-        assert agents[0]["best_for"]
-        assert "planning" in agents[0]["best_for"]
+        # Sem avaliações observadas, best_for não deve ser inferido do perfil.
+        assert "best_for" not in agents[0]
         assert "tier" in agents[0]
         assert "tools" in agents[0]
 

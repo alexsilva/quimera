@@ -111,6 +111,7 @@ DEBATE_MODE = ExecutionMode(
         "close_command_session",
         "create_task",
         "delegate_task",
+        "rate_delegation",
         "cancel_task",
         "create_workflow",
         "start_workflow",

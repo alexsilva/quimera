@@ -20,11 +20,11 @@ from quimera.runtime.tools import todo as todo_tools
 from quimera.runtime.tools import tui as tui_tools
 
 _EXPECTED_SCHEMA_FINGERPRINT = (
-    "fc9a24615c3c118f8d36c0f5b54f256ed681e47d44e9585e16926b84a38119d2"
+    "f6a69884e68a97fc2f43bcf538795161cd9584f2b06449315599466fc48d0195"
 )
-# Contrato anterior às tools de workflow: as 60 tools existentes não mudaram.
+# Contrato anterior às tools de workflow: as 61 tools existentes não mudaram.
 _PRE_WORKFLOWS_SCHEMA_FINGERPRINT = (
-    "b21ff54e27272333d7d1084111a48e809bd09e58110f3945f8ce99749a11ebce"
+    "1bdd6ae266da7ea72e47e39772cb350acbf25e2f8b738a8412bac7d83c315ff6"
 )
 
 
@@ -41,7 +41,7 @@ def _fingerprint(schemas: list[dict]) -> str:
 def test_catalog_materializes_the_public_schema_without_contract_changes():
     """A representação tipada não pode alterar o contrato publicado."""
     assert materialize_tool_schemas() == TOOL_SCHEMAS
-    assert len(TOOL_SPECS) == len(TOOL_SCHEMAS) == 67
+    assert len(TOOL_SPECS) == len(TOOL_SCHEMAS) == 68
     assert _fingerprint(TOOL_SCHEMAS) == _EXPECTED_SCHEMA_FINGERPRINT
 
 
@@ -62,7 +62,7 @@ def test_workflow_tools_are_purely_additive_to_the_public_schema():
         schema for schema in TOOL_SCHEMAS
         if schema["function"]["name"] not in _WORKFLOW_TOOL_NAMES
     ]
-    assert len(legacy) == 60
+    assert len(legacy) == 61
     assert _fingerprint(legacy) == _PRE_WORKFLOWS_SCHEMA_FINGERPRINT
 
 
@@ -126,7 +126,7 @@ def test_schema_and_registry_are_one_to_one():
     schema_names = {item["function"]["name"] for item in TOOL_SCHEMAS}
 
     assert registry_names == schema_names
-    assert len(registry_names) == 67
+    assert len(registry_names) == 68
 
 
 _LEGACY_TOOL_NAMES = frozenset({

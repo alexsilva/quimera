@@ -1195,8 +1195,21 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
  'required': ['ok', 'content']},
     ),
     ToolSpec(
+        name='rate_delegation',
+        description='Registra ou corrige uma avaliação de 1 a 5 estrelas para uma etapa concluída que você delegou. Use task_id retornado por delegate_task e step_index (0 para a primeira etapa). A identidade do avaliador vem do contexto confiável; somente quem delegou pode avaliar. Uma correção substitui a nota anterior sem aumentar a contagem.',
+        parameters={'type': 'object', 'properties': {
+            'task_id': {'type': 'integer', 'minimum': 1},
+            'step_index': {'type': 'integer', 'minimum': 0, 'default': 0},
+            'rating': {'type': 'integer', 'minimum': 1, 'maximum': 5}},
+            'required': ['task_id', 'rating']},
+        output_schema={'type': 'object', 'properties': {
+            'ok': {'type': 'boolean'}, 'content': {'type': 'string'},
+            'error': {'oneOf': [{'type': 'string'}, {'type': 'null'}]}},
+            'required': ['ok', 'content']},
+    ),
+    ToolSpec(
         name='list_agents',
-        description='Lista os membros do pool com informações compactas para escolher um delegado: modelo/perfil, capacidades, tipos de tarefa preferidos, suporte operacional e métricas observadas quando disponíveis. Agentes temporariamente suspensos continuam listados com available=false, retry_after_s (segundos até poder tentar novamente) e reason. Agentes sem available estão disponíveis; delegate_task aceita somente agentes disponíveis.',
+        description='Lista os membros do pool com informações compactas para escolher um delegado: modelo/perfil, capacidades, tipos de tarefa preferidos, suporte operacional, métricas observadas e avaliações de execução por tipo de tarefa quando disponíveis. Agentes temporariamente suspensos continuam listados com available=false, retry_after_s (segundos até poder tentar novamente) e reason. Agentes sem available estão disponíveis; delegate_task aceita somente agentes disponíveis.',
         parameters={'type': 'object', 'properties': {}, 'required': []},
         output_schema={'type': 'object',
  'properties': {'ok': {'type': 'boolean'},
