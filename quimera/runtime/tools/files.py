@@ -9,11 +9,7 @@ import os
 import re
 import threading
 from pathlib import Path
-
-try:
-    import sh
-except ImportError:  # sh is optional on platforms where it is unavailable.
-    sh = None
+from typing import Any
 
 from ..config import ToolRuntimeConfig
 from ..models import ToolCall, ToolResult
@@ -25,6 +21,14 @@ from ..read_ledger import (
     ledger_scope_from_call,
 )
 from .base import ToolBase, ValidatableTool
+
+sh: Any
+try:
+    import sh as _sh_module
+except ImportError:  # sh is optional on platforms where it is unavailable.
+    sh = None
+else:
+    sh = _sh_module
 
 _logger = logging.getLogger("quimera.staging")
 _thread_local = threading.local()
